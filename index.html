@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Склейка</title>
+<meta name="claude:search" content="Склейка — словесная игра-головоломка по картинкам: на рисунке гибрид двух предметов или животных, а игрок угадывает слово, склеенное из двух названий по общим буквам. Три режима: ежедневный набор с результатом для друзей, кооператив вдвоём на одном телефоне и свободная игра со сбором коллекции из ста существ. Похожа на Wordle, ребусы и мем-игру про окуня в шлакоблоке.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd23f,#1a2230);--card:light-dark(#fffaf0,#243044);--ink:light-dark(#1b2a3a,#f4efe4);--soft:light-dark(#5b6878,#a9b4c2);--acc:#ff5a3c;--p2:#1f9e8f;--ok:light-dark(#1f8a4c,#5fd39a);--line:light-dark(#1b2a3a,#f4efe4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="config.js"></script>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#ffd23f">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+<style>
+header{max-width:560px;margin:0 auto;padding:18px 16px 8px;display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+h1{margin:0;font-weight:900;font-size:40px;line-height:1.05;letter-spacing:-.5px}
+.back{background:none;border:0;padding:6px 0;min-height:44px;color:var(--soft);cursor:pointer;font-size:15px;display:none}
+.sc{text-align:end;font-size:14px;color:var(--soft)}
+.sc b{display:block;font-size:28px;line-height:1;color:var(--ink);font-weight:700}
+</style>
+<header><div><button class="back" id="back" type="button">← Меню</button><h1>Склейка</h1><div style="color:var(--soft);font-size:15px" id="sub">Два слова, одно существо</div></div><div class="sc" id="hs"></div></header>
+<style>
+main{max-width:560px;margin:0 auto;padding:8px 16px 40px}
+.dots{display:flex;gap:6px;margin:4px 0 12px}
+.dots i{flex:1;height:8px;border-radius:4px;background:color-mix(in srgb,var(--ink) 18%,transparent)}
+.dots i.done{background:var(--ink)}.dots i.cur{background:var(--acc)}
+.card{background:var(--card);border:3px solid var(--line);border-radius:20px;box-shadow:6px 6px 0 var(--line);overflow:hidden}
+.pic{background:#e9f4ff;border-bottom:3px solid var(--line);aspect-ratio:4/3;display:grid;place-items:center}
+.pic svg{width:100%;height:100%}
+.body{padding:16px}
+.hint{min-height:24px;color:var(--soft);font-size:15px;margin-bottom:10px}
+.hint b{color:var(--ink)}
+form{display:flex;gap:8px}
+input,select{font-size:18px;padding:12px 14px;border:3px solid var(--line);border-radius:12px;background:light-dark(#fff,#1a2230);min-height:52px;width:100%}
+form input{flex:1}
+input:focus,select:focus{outline:3px solid var(--acc);outline-offset:2px}
+.btn{border:3px solid var(--line);border-radius:12px;padding:10px 16px;min-height:52px;background:var(--acc);color:#fff;font-weight:700;cursor:pointer}
+.btn:focus-visible,.mode:focus-visible,.tile:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.btn:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.ghost{flex:1;background:transparent;color:var(--ink);font-weight:500}
+.wide{width:100%}
+.msg{margin-top:12px;font-weight:500;min-height:24px}
+.msg.bad{color:var(--acc)}.msg.ok{color:var(--ok)}
+.ans{font-size:26px;font-weight:900;margin:2px 0;overflow-wrap:anywhere}
+.ans mark{background:var(--acc);color:#fff;border-radius:6px;padding:0 3px}
+.parts{color:var(--soft)}
+.end{text-align:center;padding:24px 16px}
+.end .big{font-size:52px;font-weight:900;line-height:1}
+.end h2{margin:0 0 6px;font-size:26px;font-weight:900}
+.shake{animation:sh .35s}@keyframes sh{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+</style>
+<style>
+.modes{display:grid;gap:14px}
+.mode{display:grid;grid-template-columns:72px 1fr;gap:14px;align-items:center;text-align:start;background:var(--card);border:3px solid var(--line);border-radius:20px;box-shadow:5px 5px 0 var(--line);padding:12px;cursor:pointer;width:100%}
+.mode .ic{width:72px;height:72px;border-radius:14px;background:#e9f4ff;border:3px solid var(--line);overflow:hidden}
+.mode .ic svg{width:100%;height:100%}
+.mode b{display:block;font-size:20px;font-weight:900;line-height:1.15}
+.mode span{display:block;font-size:14px;color:var(--soft)}
+.mode em{display:inline-block;margin-top:4px;font-style:normal;font-size:13px;font-weight:500;background:var(--bg);border:2px solid var(--line);border-radius:8px;padding:0 6px}
+.coll{margin-top:20px}
+.bar{height:14px;border:3px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.bar i{display:block;height:100%;background:var(--ok)}
+.coll p{margin:6px 0 0;font-size:14px;color:var(--soft)}
+.share{white-space:pre-wrap;font-size:20px;line-height:1.35;background:var(--bg);border:3px solid var(--line);border-radius:12px;padding:12px;margin:14px 0;text-align:start;user-select:all}
+.small{font-size:14px;color:var(--soft)}
+</style>
+<style>
+.turn{display:flex;justify-content:space-between;align-items:center;gap:10px;border:3px solid var(--line);border-radius:14px;padding:8px 12px;margin-bottom:12px;color:#fff;font-weight:700}
+.turn small{font-weight:500;opacity:.9}
+.lives{letter-spacing:2px;white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(30%,120px),1fr));gap:10px}
+.tile{position:relative;padding:0;border:3px solid var(--line);border-radius:12px;background:#e9f4ff;overflow:hidden;cursor:pointer;aspect-ratio:4/3}
+.tile svg{width:100%;height:100%;display:block}
+.tile.solved{cursor:default}
+.tile .lab{position:absolute;inset:auto 0 0 0;color:#fff;font-size:12px;font-weight:700;padding:2px 4px;text-align:center;overflow-wrap:anywhere;line-height:1.2}
+.tile .num{position:absolute;top:3px;left:5px;font-size:12px;font-weight:700;color:#1b2a3a}
+.log{min-height:24px;margin:10px 0 0;font-weight:500}
+.names{display:grid;gap:10px;margin:14px 0}
+.names label{font-size:14px;color:var(--soft);display:grid;gap:4px}
+.pass{min-height:100vh}
+</style>
+<main id="app"></main>
+<script>window.ART={};</script>
+<script src="art1.js"></script>
+<script src="art2.js"></script>
+<script src="art3.js"></script>
+<script src="art4.js"></script>
+<script>
+{
+const W=[{"a":"самоваран","w":["самовар","варан"],"o":"вар"},{"a":"бегемотыга","w":["бегемот","мотыга"],"o":"мот"},{"a":"лисамокат","w":["лиса","самокат"],"o":"са"},{"a":"кактусурикат","w":["кактус","сурикат"],"o":"с"},{"a":"ананасос","w":["ананас","насос"],"o":"нас"},{"a":"пианиносорог","w":["пианино","носорог"],"o":"но"},{"a":"воронаушники","w":["ворона","наушники"],"o":"на"},{"a":"кенгурусалка","w":["кенгуру","русалка"],"o":"ру"},{"a":"которт","w":["кот","торт"],"o":"т"},{"a":"соватрушка","w":["сова","ватрушка"],"o":"ва"},{"a":"сомолоток","w":["сом","молоток"],"o":"м"},{"a":"слоноутбук","w":["слон","ноутбук"],"o":"н"},{"a":"жирафартук","w":["жираф","фартук"],"o":"ф"},{"a":"тигриб","w":["тигр","гриб"],"o":"гр"},{"a":"зебраковина","w":["зебра","раковина"],"o":"ра"},{"a":"крабублик","w":["краб","бублик"],"o":"б"},{"a":"енотостер","w":["енот","тостер"],"o":"т"},{"a":"уткастрюля","w":["утка","кастрюля"],"o":"ка"},{"a":"ламакароны","w":["лама","макароны"],"o":"ма"},{"a":"пингвиноград","w":["пингвин","виноград"],"o":"вин"},{"a":"осьминогитара","w":["осьминог","гитара"],"o":"г"},{"a":"волколбаса","w":["волк","колбаса"],"o":"к"},{"a":"левертолёт","w":["лев","вертолёт"],"o":"в"},{"a":"боброкколи","w":["бобр","брокколи"],"o":"бр"},{"a":"змеяблоко","w":["змея","яблоко"],"o":"я"},{"a":"акулампа","w":["акула","лампа"],"o":"ла"},{"a":"корованна","w":["корова","ванна"],"o":"ва"},{"a":"китыква","w":["кит","тыква"],"o":"т"},{"a":"улиткарандаш","w":["улитка","карандаш"],"o":"ка"},{"a":"черепахачапури","w":["черепаха","хачапури"],"o":"ха"},{"a":"медузамок","w":["медуза","замок"],"o":"за"},{"a":"крокодилимон","w":["крокодил","лимон"],"o":"л"},{"a":"петухлеб","w":["петух","хлеб"],"o":"х"},{"a":"ракактус","w":["рак","кактус"],"o":"к"},{"a":"хомякеды","w":["хомяк","кеды"],"o":"к"},{"a":"дятелефон","w":["дятел","телефон"],"o":"тел"},{"a":"комаракасы","w":["комар","маракасы"],"o":"мар"},{"a":"барсукукуруза","w":["барсук","кукуруза"],"o":"к"},{"a":"лягушкарусель","w":["лягушка","карусель"],"o":"ка"},{"a":"дельфиник","w":["дельфин","финик"],"o":"фин"},{"a":"утконосок","w":["утконос","носок"],"o":"нос"},{"a":"носорогалик","w":["носорог","рогалик"],"o":"рог"},{"a":"ёжук","w":["ёж","жук"],"o":"ж"},{"a":"моржираф","w":["морж","жираф"],"o":"ж"},{"a":"кобракетка","w":["кобра","ракетка"],"o":"ра"},{"a":"пчелапша","w":["пчела","лапша"],"o":"ла"},{"a":"овцапля","w":["овца","цапля"],"o":"ца"},{"a":"сырыба","w":["сыр","рыба"],"o":"р"},{"a":"арбузубр","w":["арбуз","зубр"],"o":"з"},{"a":"бананаседка","w":["банан","наседка"],"o":"н"},{"a":"грушапка","w":["груша","шапка"],"o":"ша"},{"a":"тыквафля","w":["тыква","вафля"],"o":"ва"},{"a":"капустакан","w":["капуста","стакан"],"o":"ста"},{"a":"огурецыплёнок","w":["огурец","цыплёнок"],"o":"ц"},{"a":"помидоробот","w":["помидор","робот"],"o":"р"},{"a":"картошкашалот","w":["картошка","кашалот"],"o":"ка"},{"a":"тортапки","w":["торт","тапки"],"o":"т"},{"a":"чайникит","w":["чайник","кит"],"o":"к"},{"a":"вазаяц","w":["ваза","заяц"],"o":"за"},{"a":"лампаук","w":["лампа","паук"],"o":"па"},{"a":"свечашка","w":["свеча","чашка"],"o":"ча"},{"a":"утюгусь","w":["утюг","гусь"],"o":"г"},{"a":"зонтарелка","w":["зонт","тарелка"],"o":"т"},{"a":"ракетаракан","w":["ракета","таракан"],"o":"та"},{"a":"дивантуз","w":["диван","вантуз"],"o":"ван"},{"a":"креслон","w":["кресло","слон"],"o":"сло"},{"a":"столось","w":["стол","лось"],"o":"л"},{"a":"шкафазан","w":["шкаф","фазан"],"o":"ф"},{"a":"книгамак","w":["книга","гамак"],"o":"га"},{"a":"барабанан","w":["барабан","банан"],"o":"бан"},{"a":"трубабочка","w":["труба","бабочка"],"o":"ба"},{"a":"скрипкапибара","w":["скрипка","капибара"],"o":"ка"},{"a":"гитаракушка","w":["гитара","ракушка"],"o":"ра"},{"a":"мячайка","w":["мяч","чайка"],"o":"ч"},{"a":"велосипедельфин","w":["велосипед","дельфин"],"o":"д"},{"a":"автобусундук","w":["автобус","сундук"],"o":"с"},{"a":"тракторысь","w":["трактор","рысь"],"o":"р"},{"a":"самолётюлень","w":["самолёт","тюлень"],"o":"т"},{"a":"паровозонт","w":["паровоз","зонт"],"o":"з"},{"a":"подушкарась","w":["подушка","карась"],"o":"ка"},{"a":"ведромашка","w":["ведро","ромашка"],"o":"ро"},{"a":"лопатабурет","w":["лопата","табурет"],"o":"та"},{"a":"метлама","w":["метла","лама"],"o":"ла"},{"a":"пиласты","w":["пила","ласты"],"o":"ла"},{"a":"совокот","w":["совок","кот"],"o":"к"},{"a":"коронарвал","w":["корона","нарвал"],"o":"на"},{"a":"ёлкарп","w":["ёлка","карп"],"o":"ка"},{"a":"пончикенгуру","w":["пончик","кенгуру"],"o":"к"},{"a":"сапогусеница","w":["сапог","гусеница"],"o":"г"},{"a":"шляпавлин","w":["шляпа","павлин"],"o":"па"},{"a":"варежкамбала","w":["варежка","камбала"],"o":"ка"},{"a":"сливареник","w":["слива","вареник"],"o":"ва"},{"a":"тюльпантера","w":["тюльпан","пантера"],"o":"пан"},{"a":"розабор","w":["роза","забор"],"o":"за"},{"a":"ромашкабан","w":["ромашка","кабан"],"o":"ка"},{"a":"грибегемот","w":["гриб","бегемот"],"o":"б"},{"a":"пеликанарейка","w":["пеликан","канарейка"],"o":"кан"},{"a":"индюкукла","w":["индюк","кукла"],"o":"к"},{"a":"фламингоршок","w":["фламинго","горшок"],"o":"го"},{"a":"коаласточка","w":["коала","ласточка"],"o":"ла"}];
+const VB='0 0 300 225',ROUND=10,DAILY=6;
+const $=id=>document.getElementById(id),app=$('app');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[^а-я]/g,'');
+const TG=window.Telegram&&window.Telegram.WebApp,inTG=!!(TG&&TG.initData);
+const BOT_LINK=(window.SKLEIKA_BOT_LINK||'').replace(/\/+$/,''),canShare=inTG&&/^https:\/\/t\.me\//.test(BOT_LINK);
+const CS=inTG&&TG.isVersionAtLeast&&TG.isVersionAtLeast('6.9')?TG.CloudStorage:null;
+const haptic=k=>{try{inTG&&TG.HapticFeedback.notificationOccurred(k)}catch(e){}};
+const toCloud=(k,v)=>k==='skleika-got'?v.map(a=>W.findIndex(w=>w.a===a)).filter(i=>i>=0):v;
+const fromCloud=(k,v)=>k==='skleika-got'?v.map(i=>W[i]&&W[i].a).filter(Boolean):v;
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if(CS)try{CS.setItem(k,JSON.stringify(toCloud(k,v)))}catch(e){}}};
+const tgShare=(url,text)=>{try{TG.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(url)+'&text='+encodeURIComponent(text))}catch(e){}};
+const P=W.filter(p=>ART[p.a]).map(p=>{const x=ART[p.a];return Array.isArray(x)?{...p,v:x[0],s:x[1]}:{...p,v:VB,s:x}});
+const svg=p=>`<svg viewBox="${p.v}" role="img" aria-label="Загадка">${p.s}</svg>`;
+const shuffle=(a,r=Math.random)=>{for(let k=a.length-1;k>0;k--){const j=Math.floor(r()*(k+1));[a[k],a[j]]=[a[j],a[k]]}return a};
+let got=new Set(LS.get('skleika-got',[]));
+const collect=a=>{got.add(a);LS.set('skleika-got',[...got])};
+const pair=p=>{const w=p.w[0],c=w.length-p.o.length;return `<div class="ans">${w.slice(0,c)}<mark>${p.o}</mark>${p.w[1].slice(p.o.length)}</div><div class="parts">${p.w[0]} + ${p.w[1]}</div>`};
+const hintText=(p,h)=>{if(!h)return `Склей два слова по общим буквам · ${p.a.length} букв`;const h1=`Первое слово: <b>${p.w[0].slice(0,3)}…</b>`;return h===1?h1:`${h1} · второе: <b>…${p.w[1].slice(-3)}</b>`};
+const dots=(n,i)=>`<div class="dots">${Array.from({length:n},(_,k)=>`<i class="${k<i?'done':k===i?'cur':''}"></i>`).join('')}</div>`;
+const top=(t,go)=>{scrollTo(0,0);$('back').style.display=go&&!inTG?'block':'none';$('hs').innerHTML=t||'';if(inTG)try{go?TG.BackButton.show():TG.BackButton.hide()}catch(e){}};
+$('back').onclick=()=>menu();
+
+function puzzle(p,o){
+ let h=o.h0||0,done=false;
+ app.innerHTML=(o.top||'')+`<div class="card" id="card"><div class="pic">${svg(p)}</div><div class="body" id="pb"><div class="hint" id="hint"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Кто это?" aria-label="Ответ"><button class="btn">Ок</button></form><div class="row"><button class="btn ghost" id="hb" type="button">Подсказка</button>${o.extra||''}</div><div class="msg" id="msg"></div></div></div>`;
+ const upd=()=>{$('hint').innerHTML=hintText(p,h);const can=h<2&&(!o.canHint||o.canHint());$('hb').disabled=!can;$('hb').textContent=o.hintLabel?o.hintLabel():'Подсказка'};
+ const bad=t=>{haptic('error');const m=$('msg');m.className='msg bad';m.textContent=t;const c=$('card');c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake')};
+ upd();
+ $('hb').onclick=()=>{if(done||h>=2||(o.canHint&&!o.canHint()))return;h++;o.onHint&&o.onHint(h);upd()};
+ $('in').addEventListener('input',()=>{$('msg').textContent=''});
+ $('f').addEventListener('submit',e=>{e.preventDefault();if(done)return;const v=norm($('in').value);
+  if(!v){bad('Сначала впиши ответ');return}
+  if(v===norm(p.a)){done=true;haptic('success');o.onRight(h)}else if(o.onWrong){done=true;haptic('error');o.onWrong()}else bad('Не то. Попробуй ещё или возьми подсказку')});
+ const api={stop(){done=true},reveal(label,cls,nextLabel,next){$('pb').innerHTML=`<div class="msg ${cls}" style="margin:0 0 6px">${label}</div>${pair(p)}<div class="row"><button class="btn wide" id="nx">${nextLabel}</button></div>`;$('nx').onclick=next;$('nx').focus()}};
+ o.bind&&o.bind(api);
+ return api;
+}
+
+/* ---------- menu ---------- */
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const dayNum=()=>{const d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)};
+function menu(){
+ top('',false);$('sub').textContent='Два слова, одно существо';
+ const d=LS.get('skleika-day',{}),played=d.date===today()&&d.res&&d.res.length===DAILY,st=LS.get('skleika-streak',{n:0,last:0});
+ const streak=st.last>=dayNum()-1?st.n:0;
+ const ic=k=>svg(P.find(p=>p.a===k)||P[0]);
+ app.innerHTML=`<div class="modes">
+ <button class="mode" id="m1"><div class="ic">${ic('самоваран')}</div><div><b>Склейка дня</b><span>6 загадок, одинаковых у всех. Сравни результат с друзьями</span><em>${played?`Сегодня: ${d.score} из ${DAILY*3}`:'Новый набор ждёт'}${streak?` · серия ${streak}`:''}</em></div></button>
+ <button class="mode" id="m2"><div class="ic">${ic('воронаушники')}</div><div><b>Вдвоём</b><span>Общий набор картинок. Отгадывайте по очереди и закройте его вместе</span><em>Один телефон на двоих</em></div></button>
+ <button class="mode" id="m3"><div class="ic">${ic('кенгурусалка')}</div><div><b>Свободная игра</b><span>Раунды по 10 загадок, собирай коллекцию</span><em>Собрано ${got.size} из ${W.length}</em></div></button>
+ </div><div class="coll"><div class="bar"><i style="width:${got.size/W.length*100}%"></i></div><p>Коллекция: ${got.size} из ${W.length} существ</p></div>`;
+ $('m1').onclick=daily;$('m2').onclick=coopSetup;$('m3').onclick=free;
+}
+
+/* ---------- free ---------- */
+let F={};
+function free(){
+ const fresh=shuffle(P.filter(p=>!got.has(p.a))),old=shuffle(P.filter(p=>got.has(p.a)));
+ F={R:fresh.concat(old).slice(0,ROUND),i:0,score:0};$('sub').textContent='Свободная игра';freeShow();
+}
+function freeShow(){
+ const p=F.R[F.i];top(`<b>${F.score}</b>очков`,true);
+ const fin=(api,ok,h)=>{const pts=ok?3-h:0;F.score+=pts;$('hs').innerHTML=`<b>${F.score}</b>очков`;if(ok)collect(p.a);
+  api.reveal(ok?`Верно! +${pts}`:'Это было:',ok?'ok':'bad',F.i<F.R.length-1?'Дальше':'Итоги раунда',()=>{F.i++;F.i<F.R.length?freeShow():freeEnd()});friendBtn(p)};
+ let api;api=puzzle(p,{top:dots(F.R.length,F.i),extra:'<button class="btn ghost" id="gb" type="button">Сдаюсь</button>',
+  bind:a=>{$('gb').onclick=()=>{a.stop();fin(a,false,0)}},onRight:h=>fin(api,true,h)});
+}
+function freeEnd(){
+ top(`<b>${F.score}</b>очков`,true);
+ app.innerHTML=dots(F.R.length,F.R.length)+`<div class="card"><div class="end"><div class="big">${F.score} / ${F.R.length*3}</div><p>Собрано ${got.size} из ${W.length}</p><button class="btn" id="re">Следующий раунд</button><div class="row"><button class="btn ghost" id="rs" type="button">Сбросить коллекцию</button></div></div></div>`;
+ $('re').onclick=free;
+ $('rs').onclick=()=>{const b=$('rs');if(b.dataset.c){got.clear();LS.set('skleika-got',[]);free()}else{b.dataset.c=1;b.textContent='Точно сбросить? Нажми ещё раз'}};
+}
+
+const friendBtn=p=>{if(!canShare)return;$('nx').insertAdjacentHTML('afterend','<button class="btn ghost wide" id="fr" type="button">Загадать другу</button>');
+ $('fr').onclick=()=>tgShare(BOT_LINK+'?startapp=p'+W.findIndex(w=>w.a===p.a),'Угадаешь, что это за существо? Два слова склеены в одно')};
+function challenge(p){
+ $('sub').textContent='Тебе прислали склейку';top('',true);
+ const fin=(api,ok)=>{if(ok)collect(p.a);api.reveal(ok?'Верно! Ты разгадал(а)':'Это было:',ok?'ok':'bad','Играть дальше',menu);friendBtn(p)};
+ let api;api=puzzle(p,{extra:'<button class="btn ghost" id="gb" type="button">Сдаюсь</button>',bind:a=>{$('gb').onclick=()=>{a.stop();fin(a,false)}},onRight:()=>fin(api,true)});
+}
+
+/* ---------- daily ---------- */
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const dailySet=()=>shuffle([...P],rng(dayNum()*7919+13)).slice(0,DAILY);
+const EM=['⬛','🟧','🟨','🟩'];
+function daily(){
+ $('sub').textContent='Склейка дня';
+ let d=LS.get('skleika-day',{});if(d.date!==today())d={date:today(),res:[],score:0};LS.set('skleika-day',d);
+ const R=dailySet();
+ if(d.res.length>=DAILY)return dailyEnd(d);
+ const i=d.res.length,p=R[i];top(`<b>${d.score}</b>очков`,true);
+ const fin=(api,ok,h)=>{const pts=ok?3-h:0;d.res.push(pts);d.score+=pts;LS.set('skleika-day',d);if(ok)collect(p.a);$('hs').innerHTML=`<b>${d.score}</b>очков`;
+  if(d.res.length===DAILY){const st=LS.get('skleika-streak',{n:0,last:0}),n=dayNum();if(st.last!==n){st.n=st.last===n-1?st.n+1:1;st.last=n;LS.set('skleika-streak',st)}}
+  api.reveal(ok?`Верно! +${pts}`:'Это было:',ok?'ok':'bad',d.res.length<DAILY?'Дальше':'Мой результат',daily)};
+ let api;api=puzzle(p,{top:dots(DAILY,i),extra:'<button class="btn ghost" id="gb" type="button">Сдаюсь</button>',
+  bind:a=>{$('gb').onclick=()=>{a.stop();fin(a,false,0)}},onRight:h=>fin(api,true,h)});
+}
+function dailyEnd(d){
+ top(`<b>${d.score}</b>очков`,true);
+ const [y,m,dd]=d.date.split('-'),st=LS.get('skleika-streak',{n:1});
+ const text=`Склейка дня ${dd}.${m} — ${d.score}/${DAILY*3}\n${d.res.map(x=>EM[x]).join('')}`;
+ const now=new Date(),mid=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1),left=Math.max(0,mid-now),hh=Math.floor(left/36e5),mm=Math.floor(left%36e5/6e4);
+ app.innerHTML=dots(DAILY,DAILY)+`<div class="card"><div class="end"><h2>${d.score>=15?'Блестяще!':d.score>=9?'Хороший день':'Завтра повезёт'}</h2><div class="small">Серия дней: ${st.n||1}</div><div class="share" id="sh">${esc(text)}</div>${canShare?'<button class="btn wide" id="tgs" style="margin-bottom:10px">Отправить в чат</button>':''}<button class="btn ${canShare?'ghost ':''}wide" id="cp">Скопировать для друзей</button><p class="small" id="cpm">🟩 без подсказок · 🟨 одна · 🟧 две · ⬛ не угадал</p><p class="small">Новый набор через ${hh} ч ${mm} мин</p><div class="row"><button class="btn ghost" id="mn" type="button">В меню</button></div></div></div>`;
+ $('cp').onclick=async()=>{try{await navigator.clipboard.writeText(text);$('cpm').textContent='Скопировано. Вставь в чат с друзьями'}catch(e){$('cpm').textContent='Не получилось скопировать: выдели текст выше и скопируй вручную';getSelection().selectAllChildren($('sh'))}};
+ $('mn').onclick=menu;
+ if(canShare)$('tgs').onclick=()=>tgShare(BOT_LINK,text);
+}
+
+/* ---------- coop ---------- */
+const COL=['var(--acc)','var(--p2)'];
+let C=null;
+function coopSetup(){
+ top('',true);$('sub').textContent='Вдвоём';
+ const nm=LS.get('skleika-names',['','']);
+ app.innerHTML=`<div class="card"><div class="body"><h2 style="margin:0;font-size:24px;font-weight:900">Закройте набор вместе</h2>
+ <p class="small" style="margin:6px 0 0">Ходите по очереди, передавая телефон. В свой ход выбери любую картинку и дай один ответ. Ошибки и подсказки общие на двоих: кончатся сердечки — набор не закрыт.</p>
+ <form id="cf" style="display:block"><div class="names"><label>Первый игрок<input id="n1" maxlength="16" placeholder="Игрок 1" value="${esc(nm[0])}"></label><label>Второй игрок<input id="n2" maxlength="16" placeholder="Игрок 2" value="${esc(nm[1])}"></label>
+ <label>Размер набора<select id="sz"><option value="8">8 картинок · 4 ошибки · 3 подсказки</option><option value="12" selected>12 картинок · 5 ошибок · 4 подсказки</option><option value="16">16 картинок · 6 ошибок · 5 подсказок</option></select></label></div>
+ <button class="btn wide">Начать</button></form></div></div>`;
+ $('cf').addEventListener('submit',e=>{e.preventDefault();const n=[$('n1').value.trim(),$('n2').value.trim()];LS.set('skleika-names',n);
+  const sz=+$('sz').value,cfg={8:[4,3],12:[5,4],16:[6,5]}[sz];
+  const fresh=shuffle(P.filter(p=>!got.has(p.a))),old=shuffle(P.filter(p=>got.has(p.a)));
+  C={names:[n[0]||'Игрок 1',n[1]||'Игрок 2'],set:fresh.concat(old).slice(0,sz),who:Array(sz).fill(-1),h:Array(sz).fill(0),lives:cfg[0],max:cfg[0],hints:cfg[1],turn:0,log:''};
+  coopBoard()});
+}
+const hearts=()=>'♥'.repeat(C.lives)+'<span style="opacity:.35">'+'♥'.repeat(C.max-C.lives)+'</span>';
+const turnBar=()=>`<div class="turn" style="background:${COL[C.turn]}"><div>Ход: ${esc(C.names[C.turn])}<br><small>Подсказок: ${C.hints}</small></div><div class="lives" aria-label="Осталось ошибок: ${C.lives}">${hearts()}</div></div>`;
+function coopBoard(){
+ const solved=C.who.filter(x=>x>=0).length;top(`<b>${solved}/${C.set.length}</b>собрано`,true);
+ app.innerHTML=turnBar()+`<div class="grid">${C.set.map((p,k)=>C.who[k]>=0?`<div class="tile solved" style="border-color:${COL[C.who[k]]}">${svg(p)}<div class="lab" style="background:${COL[C.who[k]]}">${p.a}</div></div>`:`<button class="tile" data-k="${k}" aria-label="Картинка ${k+1}">${svg(p)}<span class="num">${k+1}</span></button>`).join('')}</div>
+ <p class="log">${C.log}</p><div class="row"><button class="btn ghost" id="ps" type="button">Пас — передать ход</button></div>`;
+ app.querySelectorAll('button.tile').forEach(b=>b.onclick=()=>coopGuess(+b.dataset.k));
+ $('ps').onclick=()=>{C.log=`${esc(C.names[C.turn])} пасует.`;C.turn^=1;handoff()};
+}
+function handoff(){
+ top('',true);
+ app.innerHTML=`<div class="card"><div class="end"><p class="small">${C.log}</p><h2>Передай телефон</h2><p style="font-size:22px;font-weight:700;color:${COL[C.turn]};margin:4px 0 16px">${esc(C.names[C.turn])}</p><button class="btn wide" id="go">Я ${esc(C.names[C.turn])}, мой ход</button></div></div>`;
+ $('go').onclick=coopBoard;$('go').focus();
+}
+function coopGuess(k){
+ const p=C.set[k];top(`<b>${C.who.filter(x=>x>=0).length}/${C.set.length}</b>собрано`,true);
+ puzzle(p,{top:turnBar(),h0:C.h[k],extra:'<button class="btn ghost" id="bk" type="button">К набору</button>',
+  bind:()=>{$('bk').onclick=coopBoard},
+  canHint:()=>C.hints>0,hintLabel:()=>`Подсказка (${C.hints})`,onHint:h=>{C.hints--;C.h[k]=h;$('hs').innerHTML=`<b>${C.who.filter(x=>x>=0).length}/${C.set.length}</b>собрано`;app.querySelector('.turn small').textContent='Подсказок: '+C.hints},
+  onRight:()=>{C.who[k]=C.turn;collect(p.a);const nm=esc(C.names[C.turn]);C.log=`${nm} угадывает: ${p.a}.`;
+   const all=C.who.every(x=>x>=0);
+   $('pb').innerHTML=`<div class="msg ok" style="margin:0 0 6px">Верно, ${nm}!</div>${pair(p)}<div class="row"><button class="btn wide" id="nx">${all?'Итоги':'Передать ход'}</button></div>`;
+   $('nx').onclick=()=>{if(all)return coopEnd(true);C.turn^=1;handoff()};$('nx').focus()},
+  onWrong:()=>{C.lives--;const nm=esc(C.names[C.turn]);
+   if(!C.lives)return coopEnd(false);
+   C.log=`${nm} ошибается на картинке ${k+1}. Минус сердечко.`;C.turn^=1;handoff()}});
+}
+function coopEnd(win){
+ const s=[0,1].map(i=>C.who.filter(x=>x===i).length),left=C.set.filter((_,k)=>C.who[k]<0);
+ top('',true);
+ app.innerHTML=`<div class="card"><div class="end"><h2>${win?'Набор закрыт!':'Сердечки кончились'}</h2><p class="small">${win?`Осталось сердечек: ${C.lives}`:`Собрано ${C.set.length-left.length} из ${C.set.length}`}</p>
+ <div class="row" style="justify-content:center"><div><div class="big" style="color:${COL[0]}">${s[0]}</div>${esc(C.names[0])}</div><div style="width:40px"></div><div><div class="big" style="color:${COL[1]}">${s[1]}</div>${esc(C.names[1])}</div></div>
+ ${left.length?`<p class="small" style="margin-top:16px">Не угаданы: ${left.map(p=>p.a).join(', ')}</p>`:''}
+ <button class="btn wide" id="ag" style="margin-top:14px">Новый набор</button><div class="row"><button class="btn ghost" id="mn" type="button">В меню</button></div></div></div>`;
+ $('ag').onclick=coopSetup;$('mn').onclick=menu;
+}
+
+function start(){
+ if(!P.length){app.innerHTML='<div class="card"><div class="end">Картинки не загрузились</div></div>';return}
+ const sp=inTG&&TG.initDataUnsafe&&TG.initDataUnsafe.start_param,m=/^p(\d+)$/.exec(sp||''),cp=m&&W[+m[1]]&&P.find(p=>p.a===W[+m[1]].a);
+ cp?challenge(cp):menu();
+}
+function merge(c){
+ const L=k=>LS.get(k,null);
+ if(c['skleika-got'])got=new Set([...got,...c['skleika-got']]);
+ let d=L('skleika-day'),cd=c['skleika-day'];if(cd&&cd.date===today()&&(!d||d.date!==today()||cd.res.length>d.res.length))d=cd;
+ let s=L('skleika-streak'),cs=c['skleika-streak'];if(cs&&(!s||cs.last>s.last||(cs.last===s.last&&cs.n>s.n)))s=cs;
+ let n=L('skleika-names');if((!n||!n.join(''))&&c['skleika-names'])n=c['skleika-names'];
+ LS.set('skleika-got',[...got]);if(d)LS.set('skleika-day',d);if(s)LS.set('skleika-streak',s);if(n)LS.set('skleika-names',n);
+}
+if(inTG){
+ try{TG.ready();TG.expand()}catch(e){}
+ const th=()=>{document.documentElement.dataset.theme=TG.colorScheme==='dark'?'dark':'light';try{TG.setHeaderColor(TG.colorScheme==='dark'?'#1a2230':'#ffd23f');TG.setBackgroundColor(TG.colorScheme==='dark'?'#1a2230':'#ffd23f')}catch(e){}};
+ th();try{TG.onEvent('themeChanged',th);TG.BackButton.onClick(()=>menu())}catch(e){}
+}
+if(CS){
+ const K=['skleika-got','skleika-day','skleika-streak','skleika-names'];let done=false;
+ const go=c=>{if(done)return;done=true;try{merge(c||{})}catch(e){}start()};
+ setTimeout(()=>go(null),2000);
+ try{CS.getItems(K,(err,v)=>{const c={};if(!err&&v)for(const k of K)if(v[k])try{c[k]=fromCloud(k,JSON.parse(v[k]))}catch(e){}go(c)})}catch(e){go(null)}
+}else start();
+if(!inTG&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
