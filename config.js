@@ -1,3 +1,2 @@
-// Ссылка на мини-апп из BotFather, например https://t.me/skleika_bot/play
-// Пока пусто, кнопки «Отправить в чат» и «Загадать другу» скрыты.
-window.SKLEIKA_BOT_LINK = '';
+// Ссылка на мини-апп из BotFather
+window.SKLEIKA_BOT_LINK = 'https://t.me/skleika_pick_bot/play';
