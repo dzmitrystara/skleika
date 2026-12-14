@@ -76,6 +76,8 @@ input:focus,select:focus{outline:3px solid var(--acc);outline-offset:2px}
 .coll p{margin:6px 0 0;font-size:14px;color:var(--soft)}
 .share{white-space:pre-wrap;font-size:20px;line-height:1.35;background:var(--bg);border:3px solid var(--line);border-radius:12px;padding:12px;margin:14px 0;text-align:start;user-select:all}
 .small{font-size:14px;color:var(--soft)}
+.rep{display:block;margin:10px auto 0;background:none;border:0;color:var(--soft);font-size:14px;text-decoration:underline;min-height:44px;padding:8px 12px;cursor:pointer}.rep:disabled{text-decoration:none;cursor:default}
+.badbox{margin-top:16px;border:3px dashed var(--line);border-radius:14px;padding:10px 12px}
 </style>
 <style>
 .turn{display:flex;justify-content:space-between;align-items:center;gap:10px;border:3px solid var(--line);border-radius:14px;padding:8px 12px;margin-bottom:12px;color:#fff;font-weight:700}
@@ -117,6 +119,7 @@ const P=W.filter(p=>ART[p.a]).map(p=>{const x=ART[p.a];return Array.isArray(x)?{
 const svg=p=>`<svg viewBox="${p.v}" role="img" aria-label="Загадка">${p.s}</svg>`;
 const shuffle=(a,r=Math.random)=>{for(let k=a.length-1;k>0;k--){const j=Math.floor(r()*(k+1));[a[k],a[j]]=[a[j],a[k]]}return a};
 let got=new Set(LS.get('skleika-got',[]));
+const badList=()=>LS.get('skleika-bad',[]);
 const collect=a=>{got.add(a);LS.set('skleika-got',[...got])};
 const pair=p=>{const w=p.w[0],c=w.length-p.o.length;return `<div class="ans">${w.slice(0,c)}<mark>${p.o}</mark>${p.w[1].slice(p.o.length)}</div><div class="parts">${p.w[0]} + ${p.w[1]}</div>`};
 const hintText=(p,h)=>{if(!h)return `Склей два слова по общим буквам · ${p.a.length} букв`;const h1=`Первое слово: <b>${p.w[0].slice(0,3)}…</b>`;return h===1?h1:`${h1} · второе: <b>…${p.w[1].slice(-3)}</b>`};
@@ -126,7 +129,10 @@ $('back').onclick=()=>menu();
 
 function puzzle(p,o){
  let h=o.h0||0,done=false;
- app.innerHTML=(o.top||'')+`<div class="card" id="card"><div class="pic">${svg(p)}</div><div class="body" id="pb"><div class="hint" id="hint"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Кто это?" aria-label="Ответ"><button class="btn">Ок</button></form><div class="row"><button class="btn ghost" id="hb" type="button">Подсказка</button>${o.extra||''}</div><div class="msg" id="msg"></div></div></div>`;
+ app.innerHTML=(o.top||'')+`<div class="card" id="card"><div class="pic">${svg(p)}</div><div class="body" id="pb"><div class="hint" id="hint"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Кто это?" aria-label="Ответ"><button class="btn">Ок</button></form><div class="row"><button class="btn ghost" id="hb" type="button">Подсказка</button>${o.extra||''}</div><div class="msg" id="msg"></div></div></div><button class="rep" id="rp" type="button"></button>`;
+ const num=W.findIndex(w=>w.a===p.a)+1;
+ const rp=()=>{const b=$('rp'),on=badList().includes(num);b.textContent=on?`№${num} отмечена как непонятная. Спасибо!`:`Картинка непонятная? Отметить №${num}`;b.disabled=on};
+ rp();$('rp').onclick=()=>{const s=badList();if(!s.includes(num)){s.push(num);LS.set('skleika-bad',s)}haptic('success');rp()};
  const upd=()=>{$('hint').innerHTML=hintText(p,h);const can=h<2&&(!o.canHint||o.canHint());$('hb').disabled=!can;$('hb').textContent=o.hintLabel?o.hintLabel():'Подсказка'};
  const bad=t=>{haptic('error');const m=$('msg');m.className='msg bad';m.textContent=t;const c=$('card');c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake')};
  upd();
@@ -153,6 +159,11 @@ function menu(){
  <button class="mode" id="m2"><div class="ic">${ic('воронаушники')}</div><div><b>Вдвоём</b><span>Общий набор картинок. Отгадывайте по очереди и закройте его вместе</span><em>Один телефон на двоих</em></div></button>
  <button class="mode" id="m3"><div class="ic">${ic('кенгурусалка')}</div><div><b>Свободная игра</b><span>Раунды по 10 загадок, собирай коллекцию</span><em>Собрано ${got.size} из ${W.length}</em></div></button>
  </div><div class="coll"><div class="bar"><i style="width:${got.size/W.length*100}%"></i></div><p>Коллекция: ${got.size} из ${W.length} существ</p></div>`;
+ const b=badList();
+ if(b.length){app.insertAdjacentHTML('beforeend',`<div class="badbox"><b>Непонятные картинки: ${b.length}</b><p class="small" style="margin:2px 0 8px">Номера: ${b.sort((x,y)=>x-y).join(', ')}. Отправь их автору игры, и он их перерисует</p><div class="row" style="margin-top:0"><button class="btn ghost" id="sb" type="button">Отправить автору</button><button class="btn ghost" id="cb" type="button">Очистить</button></div><p class="small" id="sbm" style="margin:6px 0 0"></p></div>`);
+  const txt='Склейка: непонятные картинки №'+b.join(', №');
+  $('sb').onclick=async()=>{if(canShare)return tgShare(BOT_LINK,txt);try{await navigator.clipboard.writeText(txt);$('sbm').textContent='Скопировано. Отправь автору сообщением'}catch(e){$('sbm').textContent=txt}};
+  $('cb').onclick=()=>{LS.set('skleika-bad',[]);menu()}}
  $('m1').onclick=daily;$('m2').onclick=coopSetup;$('m3').onclick=free;
 }
 
@@ -275,6 +286,7 @@ function merge(c){
  if(c['skleika-got'])got=new Set([...got,...c['skleika-got']]);
  let d=L('skleika-day'),cd=c['skleika-day'];if(cd&&cd.date===today()&&(!d||d.date!==today()||cd.res.length>d.res.length))d=cd;
  let s=L('skleika-streak'),cs=c['skleika-streak'];if(cs&&(!s||cs.last>s.last||(cs.last===s.last&&cs.n>s.n)))s=cs;
+ const bb=[...new Set([...(L('skleika-bad')||[]),...(c['skleika-bad']||[])])];if(bb.length)LS.set('skleika-bad',bb);
  let n=L('skleika-names');if((!n||!n.join(''))&&c['skleika-names'])n=c['skleika-names'];
  LS.set('skleika-got',[...got]);if(d)LS.set('skleika-day',d);if(s)LS.set('skleika-streak',s);if(n)LS.set('skleika-names',n);
 }
@@ -284,7 +296,7 @@ if(inTG){
  th();try{TG.onEvent('themeChanged',th);TG.BackButton.onClick(()=>menu())}catch(e){}
 }
 if(CS){
- const K=['skleika-got','skleika-day','skleika-streak','skleika-names'];let done=false;
+ const K=['skleika-got','skleika-day','skleika-streak','skleika-names','skleika-bad'];let done=false;
  const go=c=>{if(done)return;done=true;try{merge(c||{})}catch(e){}start()};
  setTimeout(()=>go(null),2000);
  try{CS.getItems(K,(err,v)=>{const c={};if(!err&&v)for(const k of K)if(v[k])try{c[k]=fromCloud(k,JSON.parse(v[k]))}catch(e){}go(c)})}catch(e){go(null)}
