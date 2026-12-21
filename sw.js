@@ -1,4 +1,4 @@
-const V='skleika-9d100563',F=["./", "./index.html", "./config.js", "./draw.js", "./art1.js", "./art2.js", "./art3.js", "./art4.js", "./manifest.json", "./icon-192.png", "./icon-512.png"];
+const V='skleika-83e0d47e',F=["./", "./index.html", "./config.js", "./draw.js", "./art1.js", "./art2.js", "./art3.js", "./art4.js", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(F)))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
