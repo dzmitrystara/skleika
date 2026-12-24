@@ -93,6 +93,10 @@ input:focus,select:focus{outline:3px solid var(--acc);outline-offset:2px}
 .names{display:grid;gap:10px;margin:14px 0}
 .names label{font-size:14px;color:var(--soft);display:grid;gap:4px}
 .pass{min-height:100vh}
+.tile.look{outline:4px solid var(--acc);outline-offset:1px}
+.duo{display:grid;gap:6px;margin:14px 0;text-align:start}.duo div{display:flex;align-items:center;gap:8px;font-weight:500;overflow-wrap:anywhere}
+.duo i{flex:none;width:12px;height:12px;border-radius:50%;border:2px solid var(--line)}.duo i.on{background:var(--ok)}
+.wait{background:light-dark(#e6eef6,#1a2230);border-radius:12px;padding:12px;font-weight:500;text-align:center}
 </style>
 <main id="app"></main>
 <script src="draw.js?v=fd5761aa"></script>
@@ -160,13 +164,14 @@ function puzzle(p,o){
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const dayNum=()=>{const d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)};
 function menu(){
+ netStop();
  top('',false);$('sub').textContent='Два слова, одно существо';
  const d=LS.get('skleika-day',{}),played=d.date===today()&&d.res&&d.res.length===DAILY,st=LS.get('skleika-streak',{n:0,last:0});
  const streak=st.last>=dayNum()-1?st.n:0;
  const ic=k=>svg(P.find(p=>p.a===k)||P[0]);
  app.innerHTML=`<div class="modes">
  <button class="mode" id="m1"><div class="ic">${ic('самоваран')}</div><div><b>Склейка дня</b><span>6 загадок, одинаковых у всех. Сравни результат с друзьями</span><em>${played?`Сегодня: ${d.score} из ${DAILY*3}`:'Новый набор ждёт'}${streak?` · серия ${streak}`:''}</em></div></button>
- <button class="mode" id="m2"><div class="ic">${ic('воронаушники')}</div><div><b>Вдвоём</b><span>Общий набор картинок. Отгадывайте по очереди и закройте его вместе</span><em>Один телефон на двоих</em></div></button>
+ <button class="mode" id="m2"><div class="ic">${ic('воронаушники')}</div><div><b>Вдвоём</b><span>Общий набор картинок. Отгадывайте по очереди и закройте его вместе</span><em>${API?(LS.get('skleika-room','')?'Есть начатая онлайн-игра':'Онлайн или на одном телефоне'):'Один телефон на двоих'}</em></div></button>
  <button class="mode" id="m3"><div class="ic">${ic('кенгурусалка')}</div><div><b>Свободная игра</b><span>Раунды по 10 загадок, собирай коллекцию</span><em>Собрано ${got.size} из ${W.length}</em></div></button>
  </div><div class="coll"><div class="bar"><i style="width:${got.size/W.length*100}%"></i></div><p>Коллекция: ${got.size} из ${W.length} существ</p>${API?'<p>Игра считает заходы и ответы, чтобы становиться лучше. Подробнее: /privacy в боте</p>':''}</div>`;
  const b=badList();
@@ -174,7 +179,7 @@ function menu(){
   const txt='Склейка: непонятные картинки №'+b.join(', №');
   $('sb').onclick=async()=>{if(canShare)return tgShare(BOT_LINK,txt);try{await navigator.clipboard.writeText(txt);$('sbm').textContent='Скопировано. Отправь автору сообщением'}catch(e){$('sbm').textContent=txt}};
   $('cb').onclick=()=>{LS.set('skleika-bad',[]);menu()}}
- $('m1').onclick=daily;$('m2').onclick=coopSetup;$('m3').onclick=free;
+ $('m1').onclick=daily;$('m2').onclick=coopPick;$('m3').onclick=free;
 }
 
 /* ---------- free ---------- */
@@ -296,10 +301,130 @@ function coopEnd(win){
  $('ag').onclick=coopSetup;$('mn').onclick=menu;
 }
 
+/* ---------- coop online ---------- */
+const SIZES='<option value="8">8 картинок, 4 ошибки</option><option value="12" selected>12 картинок, 5 ошибок</option><option value="16">16 картинок, 6 ошибок</option>';
+const pickSet=n=>shuffle(P.filter(p=>!got.has(p.a))).concat(shuffle(P.filter(p=>got.has(p.a)))).slice(0,n).map(numOf);
+const byNum=n=>P.find(p=>W[n-1]&&p.a===W[n-1].a)||P[0];
+let N=null;
+function coopPick(){
+ if(!API)return coopSetup();
+ top('',true);$('sub').textContent='Вдвоём';const code=LS.get('skleika-room','');
+ app.innerHTML=`<div class="card"><div class="body"><h2 style="margin:0;font-size:24px;font-weight:900">Закройте набор вместе</h2>
+ <p class="small" style="margin:6px 0 0">Ходите по очереди: в свой ход выбери любую картинку и дай один ответ. Ошибки и подсказки общие на двоих.</p>
+ ${code?'<button class="btn wide" id="nb" type="button" style="margin-top:14px">Вернуться в онлайн-игру</button>':''}
+ <div class="names"><label>Размер набора<select id="nsz">${SIZES}</select></label></div>
+ <button class="btn wide ${code?'ghost':''}" id="nn" type="button">Играть онлайн с другом</button><p class="small" id="nm" style="margin:6px 0 0">Каждый со своего телефона. Ходить можно и не сразу: игра подождёт.</p>
+ <div class="row"><button class="btn ghost" id="nl" type="button">На одном телефоне</button></div></div></div>`;
+ if(code)$('nb').onclick=()=>netJoin(code);
+ $('nl').onclick=coopSetup;
+ $('nn').onclick=async()=>{const b=$('nn'),say=$('nm');b.disabled=true;b.textContent='Создаю игру…';
+  try{const r=await fetch(API+'/room',{method:'POST',body:JSON.stringify({init:TG.initData,set:pickSet(+$('nsz').value)})});
+   if(!r.ok)throw r.status;const j=await r.json();if(!b.isConnected)return;netJoin(j.code)}
+  catch(e){if(!b.isConnected)return;b.disabled=false;b.textContent='Играть онлайн с другом';say.textContent=e===401?'Telegram не подтвердил вход. Закрой игру и открой заново':'Нет связи с сервером. Попробуй ещё раз'}};
+}
+function netStop(){if(!N)return;const n=N;N=null;clearTimeout(n.rt);clearInterval(n.pt);if(n.ws)n.ws.close()}
+function netJoin(code){
+ netStop();LS.set('skleika-room',code);N={code,st:null,view:'board',k:-1,tries:0,ws:null,live:false};
+ top('',true);$('sub').textContent='Вдвоём онлайн';
+ app.innerHTML='<div class="card"><div class="end"><h2>Подключаюсь…</h2><p class="small" id="ncs">Секунду</p></div></div>';
+ netOpen();
+}
+function netOpen(){
+ const n=N;if(!n||n.ws||document.hidden)return;clearTimeout(n.rt);
+ const ws=n.ws=new WebSocket(API.replace(/^http/,'ws')+'/ws/'+n.code);let pong=Date.now();
+ ws.onopen=()=>{ws.send(JSON.stringify({t:'join',init:TG.initData}));clearInterval(n.pt);n.pt=setInterval(()=>{if(Date.now()-pong>25000)return drop();if(ws.readyState===1)ws.send('ping')},10000)};
+ const drop=()=>{if(n.ws!==ws)return;n.ws=null;n.live=false;clearInterval(n.pt);ws.onmessage=null;try{ws.close()}catch(e){}if(N!==n)return;n.tries++;netBar();const s=$('ncs');if(s)s.textContent='Нет связи, пробую ещё раз';n.rt=setTimeout(netOpen,Math.min(1000*n.tries,8000))};
+ ws.onclose=drop;
+ ws.onmessage=e=>{if(N!==n||n.ws!==ws)return;pong=Date.now();if(e.data==='pong')return;let m;try{m=JSON.parse(e.data)}catch(x){return}
+  if(m.t==='err')return netErr(m.code);
+  if(m.t==='state'){n.tries=0;n.live=true;netState(m)}};
+}
+document.addEventListener('visibilitychange',()=>{if(!N)return;if(document.hidden){const w=N.ws;N.ws=null;N.live=false;clearInterval(N.pt);clearTimeout(N.rt);if(w)w.close()}else netOpen()});
+const netSend=m=>{if(!N||!N.live||!N.ws||N.ws.readyState!==1)return false;N.ws.send(JSON.stringify(m));return true};
+function netErr(c){
+ netStop();if(c!=='auth')LS.set('skleika-room','');top('',true);
+ const T={full:['Здесь уже двое','В этой игре заняты оба места. Начни свою и позови друга.'],gone:['Игра закончилась','Набор удаляется через двое суток без ходов. Начните новый.'],auth:['Не получилось войти','Закрой игру и открой её заново из Telegram.']}[c]||['Не получилось войти','Попробуй ещё раз.'];
+ app.innerHTML=`<div class="card"><div class="end"><h2>${T[0]}</h2><p class="small">${T[1]}</p><button class="btn wide" id="nw">Новая игра</button><div class="row"><button class="btn ghost" id="mn" type="button">В меню</button></div></div></div>`;
+ $('nw').onclick=coopPick;$('mn').onclick=menu;
+}
+const nName=i=>i===N.st.me?'Ты':esc(N.st.names[i]||'Друг'),nMine=()=>N.st.s.turn===N.st.me,nDone=()=>N.st.s.who.filter(x=>x>=0).length;
+function nLog(){
+ const l=N.st.s.log;if(!l)return '';const me=l.p===N.st.me,n=nName(l.p),w=l.k>=0?byNum(N.st.s.set[l.k]).a:'';
+ return {join:me?'Ты в игре.':`${n} в игре!`,again:'Новый набор!',hint:me?`Ты берёшь подсказку к картинке ${l.k+1}.`:`${n} берёт подсказку к картинке ${l.k+1}.`,pass:me?'Ты пасуешь.':`${n} пасует.`,
+  ok:me?`Ты угадываешь: ${w}!`:`${n} угадывает: ${w}!`,bad:(me?'Мимо':`${n} ошибается`)+` на картинке ${l.k+1}${l.txt?`: «${esc(l.txt)}»`:''}. Минус сердечко.`}[l.ev]||'';
+}
+function nBarHtml(){
+ const {s,online,me}=N.st,o=me^1;
+ const sub=!N.live?'Нет связи, подключаюсь…':nMine()?`Подсказок: ${s.hints}`:!online[o]?'Сейчас не в игре, ход подождёт':s.look>=0?`Смотрит на картинку ${s.look+1}`:'Выбирает картинку';
+ return `<div class="turn" id="nbar" style="background:${COL[s.turn]}"><div>${nMine()?'Твой ход':`Ход: ${nName(s.turn)}`}<br><small>${sub}</small></div><div class="lives" aria-label="Осталось ошибок: ${s.lives}">${'♥'.repeat(s.lives)}<span style="opacity:.35">${'♥'.repeat(s.max-s.lives)}</span></div></div>`;
+}
+function netBar(){if(!N||!N.st)return;const b=$('nbar');if(b)b.outerHTML=nBarHtml();if(N.view==='pic')netPicUpd()}
+function netState(m){
+ const old=N.st,s=m.s;N.st=m;
+ s.who.forEach((w,k)=>{const a=byNum(s.set[k]).a;if(w>=0&&!got.has(a))collect(a)});
+ if(s.phase==='wait')return netLobby();
+ const fresh=!old||old.s.phase==='wait'||old.s.set.join()!==s.set.join();
+ if(old&&!fresh&&old.s.turn!==s.turn&&nMine())haptic('success');
+ if(fresh){N.view='board';N.k=-1}
+ if(N.view==='reveal')return;
+ if(s.phase!=='play')return netEnd();
+ if(N.view==='pic'&&s.who[N.k]<0){netBar();if(nMine()&&old&&old.s.turn!==s.turn)netSend({t:'look',k:N.k});return}
+ netBoard();
+}
+function netLobby(){
+ top('',true);
+ app.innerHTML=`<div class="card"><div class="end"><h2>Позови друга</h2><p class="small">Отправь приглашение в чат. Как только друг его откроет, игра начнётся. Это окно можно закрыть: игра останется в разделе «Вдвоём».</p>
+ ${canShare?'<button class="btn wide" id="ni">Отправить приглашение</button>':''}<button class="btn wide ghost" id="nc" style="margin-top:10px">Скопировать ссылку</button><p class="small" id="ncm">Ждём друга…</p></div></div>`;
+ const url=BOT_LINK+'?startapp=r_'+N.code;
+ if(canShare)$('ni').onclick=()=>tgShare(url,'Давай закроем набор склеек вдвоём? Открывай, я уже в игре');
+ $('nc').onclick=async()=>{try{await navigator.clipboard.writeText(url);$('ncm').textContent='Скопировано. Ждём друга…'}catch(e){$('ncm').textContent=url}};
+}
+function netBoard(){
+ const {s}=N.st;N.view='board';N.k=-1;top(`<b>${nDone()}/${s.set.length}</b>собрано`,true);
+ app.innerHTML=nBarHtml()+`<div class="grid">${s.set.map((x,k)=>{const p=byNum(x);return s.who[k]>=0?`<div class="tile solved" style="border-color:${COL[s.who[k]]}">${svg(p)}<div class="lab" style="background:${COL[s.who[k]]}">${lab(p)}</div></div>`:`<button class="tile${s.look===k&&!nMine()?' look':''}" data-k="${k}" aria-label="Картинка ${k+1}">${svg(p)}<span class="num">${k+1}</span></button>`}).join('')}</div>
+ <p class="log">${nLog()}</p>${nMine()?'<div class="row"><button class="btn ghost" id="ps" type="button">Пас — передать ход</button></div>':'<p class="small">Пока ждёшь, открывай картинки и думай над ответом.</p>'}`;
+ app.querySelectorAll('button.tile').forEach(b=>b.onclick=()=>netPic(+b.dataset.k));
+ if(nMine())$('ps').onclick=()=>{if(!netSend({t:'pass'}))netBar()};
+}
+function netPic(k){
+ N.view='pic';N.k=k;const p=byNum(N.st.s.set[k]);scrollTo(0,0);
+ app.innerHTML=nBarHtml()+`<div class="card" id="card"><div class="pic">${svg(p)}</div><div class="body" id="pb"><div class="hint" id="hint"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Кто это?" aria-label="Ответ"><button class="btn" id="go">Ок</button></form><div class="msg" id="msg" style="margin-top:8px"></div><div class="row"><button class="btn ghost" id="hb" type="button"></button><button class="btn ghost" id="bk" type="button">К набору</button></div></div></div>`;
+ $('bk').onclick=()=>{if(nMine())netSend({t:'look',k:-1});netBoard()};
+ $('hb').onclick=()=>netSend({t:'hint',k});
+ $('in').oninput=()=>{$('msg').textContent=''};
+ $('f').onsubmit=e=>{e.preventDefault();const v=norm($('in').value),m=$('msg');m.className='msg bad';
+  if(!nMine()){m.textContent='Сейчас ходит друг. Ответ не сотрётся';return}
+  if(!v){m.textContent='Сначала впиши ответ';return}
+  const ok=v===norm(p.a);if(!netSend({t:'guess',k,ok,txt:v})){m.textContent='Нет связи. Подожди пару секунд';return}
+  haptic(ok?'success':'error');collectIf(ok,p);N.view='reveal';
+  $('pb').innerHTML=ok?`<div class="msg ok" style="margin:0 0 6px">Верно!</div>${pair(p)}<div class="row"><button class="btn wide" id="nx">Дальше</button></div>`:`<div class="msg bad" style="margin:0 0 6px">Мимо, это не «${esc(v)}». Минус сердечко</div><div class="row"><button class="btn wide" id="nx">К набору</button></div>`;
+  $('nx').onclick=()=>{N.st.s.phase==='play'?netBoard():netEnd()};$('nx').focus()};
+ if(nMine())netSend({t:'look',k});
+ netPicUpd();
+}
+const collectIf=(ok,p)=>{if(ok)collect(p.a)};
+function netPicUpd(){
+ const {s}=N.st,h=s.h[N.k],b=$('hb');if(!b)return;
+ $('hint').innerHTML=hintText(byNum(s.set[N.k]),h);b.textContent=`Подсказка (${s.hints})`;
+ b.disabled=!N.live||!nMine()||h>1||!s.hints;$('go').disabled=!N.live||!nMine();
+}
+function netEnd(){
+ const {s,me}=N.st,win=s.phase==='won',c=[0,1].map(i=>s.who.filter(x=>x===i).length),left=s.set.filter((_,k)=>s.who[k]<0).map(x=>byNum(x).a);
+ N.view='end';top('',true);
+ app.innerHTML=`<div class="card"><div class="end"><h2>${win?'Набор закрыт!':'Сердечки кончились'}</h2><p class="small">${win?`Осталось сердечек: ${s.lives}`:`Собрано ${nDone()} из ${s.set.length}`}</p>
+ <div class="row" style="justify-content:center"><div><div class="big" style="color:${COL[0]}">${c[0]}</div>${nName(0)}</div><div style="width:40px"></div><div><div class="big" style="color:${COL[1]}">${c[1]}</div>${nName(1)}</div></div>
+ ${left.length?`<p class="small" style="margin-top:16px">Не угаданы: ${left.join(', ')}</p>`:''}
+ <button class="btn wide" id="ag" style="margin-top:14px">Ещё набор вместе</button><p class="small" id="agm"></p><div class="row"><button class="btn ghost" id="mn" type="button">В меню</button></div></div></div>`;
+ $('ag').onclick=()=>{if(!netSend({t:'again',set:pickSet(s.set.length)}))$('agm').textContent='Нет связи. Подожди пару секунд'};
+ $('mn').onclick=menu;
+}
+
 function start(){
  track('open');
  if(!P.length){app.innerHTML='<div class="card"><div class="end">Картинки не загрузились</div></div>';return}
  const sp=inTG&&TG.initDataUnsafe&&TG.initDataUnsafe.start_param,m=/^p(\d+)$/.exec(sp||''),cp=m&&W[+m[1]]&&P.find(p=>p.a===W[+m[1]].a);
+ const rm=/^r_([a-z0-9]{12})$/.exec(sp||'');
+ if(rm&&API)return netJoin(rm[1]);
  cp?challenge(cp):menu();
 }
 function merge(c){
@@ -309,6 +434,7 @@ function merge(c){
  let s=L('skleika-streak'),cs=c['skleika-streak'];if(cs&&(!s||cs.last>s.last||(cs.last===s.last&&cs.n>s.n)))s=cs;
  const bb=[...new Set([...(L('skleika-bad')||[]),...(c['skleika-bad']||[])])];if(bb.length)LS.set('skleika-bad',bb);
  let n=L('skleika-names');if((!n||!n.join(''))&&c['skleika-names'])n=c['skleika-names'];
+ if(typeof c['skleika-room']==='string')LS.set('skleika-room',c['skleika-room']);
  if(c['skleika-remind']!=null)LS.set('skleika-remind',c['skleika-remind']);
  LS.set('skleika-got',[...got]);if(d)LS.set('skleika-day',d);if(s)LS.set('skleika-streak',s);if(n)LS.set('skleika-names',n);
 }
@@ -318,7 +444,7 @@ if(inTG){
  th();try{TG.onEvent('themeChanged',th);TG.BackButton.onClick(()=>menu())}catch(e){}
 }
 if(CS){
- const K=['skleika-got','skleika-day','skleika-streak','skleika-names','skleika-bad','skleika-remind'];let done=false;
+ const K=['skleika-got','skleika-day','skleika-streak','skleika-names','skleika-bad','skleika-remind','skleika-room'];let done=false;
  const go=c=>{if(done)return;done=true;try{merge(c||{})}catch(e){}start()};
  setTimeout(()=>go(null),2000);
  try{CS.getItems(K,(err,v)=>{const c={};if(!err&&v)for(const k of K)if(v[k])try{c[k]=fromCloud(k,JSON.parse(v[k]))}catch(e){}go(c)})}catch(e){go(null)}

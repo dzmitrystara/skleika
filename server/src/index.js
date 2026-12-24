@@ -1,5 +1,6 @@
-// Сервер «Склейки»: статистика, отметки картинок, бот и напоминания.
-// Из данных игрока хранится только числовой Telegram ID, без имени и ника.
+import { DurableObject } from 'cloudflare:workers';
+// Сервер «Склейки»: онлайн-комнаты, статистика, отметки картинок, бот и напоминания.
+// В базе из данных игрока только числовой Telegram ID. Имя живёт лишь в комнате, пока её не удалит таймер.
 const PICS = 2000, BATCH = 40, TZ = 'Europe/Vilnius';
 const EVENTS = new Set(['daily_start', 'daily_done', 'free_start', 'coop_start', 'coop_win', 'share_daily', 'share_pic']);
 const enc = new TextEncoder();
@@ -12,6 +13,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS visits(uid INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(uid, day)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS counts(day TEXT NOT NULL, ev TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(day, ev)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS bad(num INTEGER NOT NULL, uid INTEGER NOT NULL, PRIMARY KEY(num, uid)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS quiet(uid INTEGER PRIMARY KEY)`,
   `CREATE TABLE IF NOT EXISTS pics(num INTEGER PRIMARY KEY, shown INTEGER NOT NULL, solved INTEGER NOT NULL, hints INTEGER NOT NULL)`,
 ];
 let ready = null;
@@ -35,11 +37,11 @@ async function checkInit(raw, token) {
   const good = hex(await hmac(await hmac(enc.encode('WebAppData'), token), str));
   if (!same(good, hash) || Date.now() / 1000 - Number(q.get('auth_date')) > 172800) return null;
   try {
-    const id = JSON.parse(q.get('user')).id;
-    return Number.isSafeInteger(id) ? { id, start: q.get('start_param') || '' } : null;
+    const { id, first_name } = JSON.parse(q.get('user'));
+    return Number.isSafeInteger(id) ? { id, name: String(first_name || '').trim().slice(0, 24) || 'Игрок', start: q.get('start_param') || '' } : null;
   } catch { return null; }
 }
-const sourceOf = s => /^p\d+$/.test(s) ? 'friend' : (/^s_([A-Za-z0-9_-]{1,32})$/.exec(s) || [])[1] || 'direct';
+const sourceOf = s => /^p\d+$/.test(s) ? 'friend' : /^r_/.test(s) ? 'coop' : (/^s_([A-Za-z0-9_-]{1,32})$/.exec(s) || [])[1] || 'direct';
 const hookSecret = async env => hex(await crypto.subtle.digest('SHA-256', enc.encode('hook:' + env.BOT_TOKEN)));
 
 const tg = async (env, method, body) => {
@@ -86,10 +88,10 @@ async function statsText(env) {
   ])).map(x => x.results);
   const u = r[0][0], ev = Object.fromEntries(r[4].map(x => [x.ev, x.n])), c = k => ev[k] || 0;
   const pct = x => x.a ? `${Math.round(x.b / x.a * 100)}% (${x.b} из ${x.a})` : 'пока мало данных';
-  const names = { direct: 'напрямую', friend: 'загадка от друга', daily: 'результат дня', bot: 'бот', remind: 'напоминание' };
+  const names = { direct: 'напрямую', friend: 'загадка от друга', coop: 'приглашение вдвоём', daily: 'результат дня', bot: 'бот', remind: 'напоминание' };
   return [`Склейка, ${t}`, '', `Игроков всего: ${u.total}`, `Новых: сегодня ${u.new1}, за 7 дней ${u.new7}`, `Играли: сегодня ${u.act1}, за 7 дней ${u.act7}`,
     `Вернулись на следующий день: ${pct(r[1][0])}`, `Вернулись через неделю: ${pct(r[2][0])}`, `Напоминания включили: ${u.rem}`, '',
-    'За 7 дней:', `Склейка дня: начали ${c('daily_start')}, прошли ${c('daily_done')}`, `Свободная игра: ${c('free_start')}`, `Вдвоём: начали ${c('coop_start')}, закрыли набор ${c('coop_win')}`,
+    'За 7 дней:', `Склейка дня: начали ${c('daily_start')}, прошли ${c('daily_done')}`, `Свободная игра: ${c('free_start')}`, `Вдвоём на одном телефоне: начали ${c('coop_start')}, закрыли набор ${c('coop_win')}`, `Вдвоём онлайн: начали ${c('net_start')}, закрыли набор ${c('net_win')}`,
     `Нажали «Отправить»: результат ${c('share_daily')}, загадка ${c('share_pic')}`, '', 'Откуда пришли:', ...(r[3].length ? r[3].map(x => `${names[x.source] || x.source}: ${x.n}`) : ['пока никого'])].join('\n');
 }
 async function badText(env) {
@@ -109,15 +111,16 @@ async function onHook(req, env) {
   const say = (text, extra) => tg(env, 'sendMessage', { chat_id: id, text, ...extra });
   const admin = String(env.ADMIN_ID || '').trim() === String(id), D = env.DB, day = dayStr();
   if (cmd === '/stop') {
-    await D.prepare(`UPDATE users SET remind = 0 WHERE id = ?`).bind(id).run();
-    await say('Напоминания выключены. Включить снова: /remind');
+    await D.batch([D.prepare(`UPDATE users SET remind = 0 WHERE id = ?`).bind(id), D.prepare(`INSERT OR IGNORE INTO quiet(uid) VALUES(?)`).bind(id)]);
+    await say('Больше не пишу: ни о новом наборе, ни о твоём ходе в игре вдвоём. Включить снова: /remind');
   } else if (cmd === '/remind') {
     await D.prepare(`INSERT INTO users(id, first_day, last_day, source, remind) VALUES(?1, ?2, ?2, 'bot', 1) ON CONFLICT(id) DO UPDATE SET remind = 1`).bind(id, day).run();
+    await D.prepare(`DELETE FROM quiet WHERE uid = ?`).bind(id).run();
     await say('Готово: раз в день напомню о новой «Склейке дня», если ты её ещё не прошёл. Выключить: /stop');
   } else if (cmd === '/forget') {
-    await D.batch(['users WHERE id', 'visits WHERE uid', 'bad WHERE uid'].map(s => D.prepare(`DELETE FROM ${s} = ?`).bind(id)));
+    await D.batch(['users WHERE id', 'visits WHERE uid', 'bad WHERE uid', 'quiet WHERE uid'].map(s => D.prepare(`DELETE FROM ${s} = ?`).bind(id)));
     await say('Твои данные на сервере удалены. Коллекция остаётся в твоём облаке Telegram.');
-  } else if (cmd === '/privacy') await say('Сервер хранит твой числовой Telegram ID, дни, когда ты играл, откуда пришёл, отмеченные картинки и настройку напоминаний. Имя и ник не сохраняются. Удалить всё: /forget');
+  } else if (cmd === '/privacy') await say('Сервер хранит твой числовой Telegram ID, дни, когда ты играл, откуда пришёл, отмеченные картинки и настройку напоминаний. Ник не сохраняется. Имя видно другу в игре вдвоём и удаляется вместе с игрой через двое суток без ходов. Удалить остальное: /forget');
   else if (cmd === '/id') await say(String(id));
   else if (admin && cmd === '/stats') await say(await statsText(env));
   else if (admin && cmd === '/bad') await say(await badText(env));
@@ -148,6 +151,130 @@ async function remind(env) {
   }
 }
 
+// ---------- игра вдвоём онлайн ----------
+const SIZES = { 8: [4, 3], 12: [5, 4], 16: [6, 5] };
+const NOTIFY = 30e3, EXPIRE = 48 * 36e5;
+const goodSet = a => Array.isArray(a) && SIZES[a.length] && new Set(a).size === a.length && a.every(n => Number.isInteger(n) && n >= 1 && n <= PICS);
+const deal = set => ({ set, who: set.map(() => -1), h: set.map(() => 0), lives: SIZES[set.length][0], max: SIZES[set.length][0], hints: SIZES[set.length][1] });
+
+async function onRoom(req, env) {
+  const text = await req.text();
+  if (text.length > 16384) return new Response(null, { status: 413 });
+  let b; try { b = JSON.parse(text); } catch { return new Response(null, { status: 400 }); }
+  const u = await checkInit(b && b.init, env.BOT_TOKEN);
+  if (!u) return new Response(null, { status: 401 });
+  if (!goodSet(b.set)) return new Response(null, { status: 400 });
+  const code = [...crypto.getRandomValues(new Uint8Array(12))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789ab'[x & 31]).join('');
+  await env.ROOM.getByName(code).create(code, { id: u.id, name: u.name }, b.set);
+  return Response.json({ code });
+}
+
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    ctx.blockConcurrencyWhile(async () => { this.s = await ctx.storage.get('s'); });
+  }
+  async create(code, player, set) {
+    if (this.s) throw new Error('room exists');
+    this.s = { code, players: [player], phase: 'wait', turn: 0, first: 0, look: -1, log: null, notifyAt: 0, ...deal(set) };
+    await this.save();
+  }
+  async fetch() {
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    if (this.ctx.getWebSockets().length > 12) server.close(4008, 'busy');
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  uids(skip) { return new Set(this.ctx.getWebSockets().filter(w => w !== skip && w.readyState === 1).map(w => w.deserializeAttachment()?.id).filter(Boolean)); }
+  push(skip) {
+    const on = this.uids(skip), { players, notifyAt, first, code, ...s } = this.s;
+    for (const w of this.ctx.getWebSockets()) {
+      const id = w !== skip && w.readyState === 1 && w.deserializeAttachment()?.id, me = players.findIndex(p => p.id === id);
+      if (me >= 0) try { w.send(JSON.stringify({ t: 'state', me, names: players.map(p => p.name), online: players.map(p => on.has(p.id)), s })); } catch {}
+    }
+  }
+  async save() {
+    const now = Date.now();
+    this.s.expireAt = now + EXPIRE;
+    await this.ctx.storage.put('s', this.s);
+    await this.ctx.storage.setAlarm(this.s.notifyAt || this.s.expireAt);
+  }
+  // если у того, чей ход, игра закрыта, через полминуты напишет бот
+  pass(turn) {
+    const s = this.s;
+    s.turn = turn; s.look = -1;
+    s.notifyAt = s.phase === 'play' && !this.uids().has(s.players[turn].id) ? Date.now() + NOTIFY : 0;
+  }
+  count(ev) {
+    this.ctx.waitUntil(init(this.env).then(() => this.env.DB.prepare(`INSERT INTO counts(day, ev, n) VALUES(?, ?, 1) ON CONFLICT(day, ev) DO UPDATE SET n = n + 1`).bind(dayStr(), ev).run()).catch(e => console.error(e.message)));
+  }
+  async webSocketMessage(ws, raw) {
+    if (typeof raw !== 'string' || raw.length > 8192) return ws.close(1009, 'size');
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    const s = this.s, bye = c => { try { ws.send(JSON.stringify({ t: 'err', code: c })); } catch {} ws.close(4000, c); };
+    if (!s) return bye('gone');
+    const id = ws.deserializeAttachment()?.id;
+    if (!id) {
+      const u = m.t === 'join' && await checkInit(m.init, this.env.BOT_TOKEN);
+      if (!u) return bye('auth');
+      let i = s.players.findIndex(p => p.id === u.id);
+      if (i < 0 && s.players.length > 1) return bye('full');
+      ws.serializeAttachment({ id: u.id });
+      if (i < 0) {
+        s.players.push({ id: u.id, name: u.name });
+        s.phase = 'play'; s.log = { ev: 'join', p: 1 };
+        this.pass(0); this.count('net_start');
+        await this.save();
+      } else if (i === s.turn && s.notifyAt) { s.notifyAt = 0; await this.save(); }
+      return this.push();
+    }
+    const me = s.players.findIndex(p => p.id === id), k = m.k, open = Number.isInteger(k) && k >= 0 && k < s.set.length && s.who[k] < 0;
+    if (m.t === 'again' && (s.phase === 'won' || s.phase === 'lost') && goodSet(m.set)) {
+      Object.assign(s, deal(m.set)); s.first ^= 1; s.phase = 'play'; s.log = { ev: 'again', p: me };
+      this.pass(s.first); this.count('net_start');
+    } else if (s.phase !== 'play' || me !== s.turn) return this.push();
+    else if (m.t === 'look') { s.look = open ? k : -1; return this.push(); }
+    else if (m.t === 'hint' && open && s.hints > 0 && s.h[k] < 2) { s.hints--; s.h[k]++; s.look = k; s.log = { ev: 'hint', p: me, k }; }
+    else if (m.t === 'pass') { s.log = { ev: 'pass', p: me }; this.pass(me ^ 1); }
+    else if (m.t === 'guess' && open) {
+      if (m.ok === true) {
+        s.who[k] = me; s.log = { ev: 'ok', p: me, k };
+        if (s.who.every(x => x >= 0)) { s.phase = 'won'; this.count('net_win'); }
+      } else {
+        s.lives--; s.log = { ev: 'bad', p: me, k, txt: String(m.txt || '').toLowerCase().replace(/[^а-яё]/g, '').slice(0, 30) };
+        if (s.lives <= 0) s.phase = 'lost';
+      }
+      this.pass(me ^ 1);
+    } else return this.push();
+    await this.save();
+    this.push();
+  }
+  async webSocketClose(ws) { if (this.s) this.push(ws); }
+  async webSocketError(ws) { if (this.s) this.push(ws); }
+  async alarm() {
+    const s = this.s;
+    if (!s) return;
+    if (Date.now() >= s.expireAt) {
+      for (const w of this.ctx.getWebSockets()) w.close(4000, 'gone');
+      this.s = undefined;
+      return this.ctx.storage.deleteAll();
+    }
+    if (s.notifyAt && Date.now() >= s.notifyAt - 500) {
+      const p = s.players[s.turn], o = s.players[s.turn ^ 1];
+      s.notifyAt = 0;
+      await this.ctx.storage.put('s', s);
+      if (s.phase === 'play' && !this.uids().has(p.id)) {
+        await init(this.env);
+        if (!await this.env.DB.prepare(`SELECT 1 FROM quiet WHERE uid = ?`).bind(p.id).first())
+          await tg(this.env, 'sendMessage', { chat_id: p.id, text: `${o.name} ждёт в «Склейке»: твой ход!\nНе писать о ходах: /stop`, reply_markup: { inline_keyboard: [[{ text: 'Сделать ход', url: `${this.env.BOT_LINK}?startapp=r_${s.code}` }]] } });
+      }
+    }
+    await this.ctx.storage.setAlarm(s.notifyAt || s.expireAt);
+  }
+}
+
 export default {
   async fetch(req, env) {
     const { pathname } = new URL(req.url), k = `${req.method} ${pathname}`;
@@ -157,6 +284,9 @@ export default {
       if (!env.BOT_TOKEN) return new Response('BOT_TOKEN?', { status: 503, headers: cors });
       await init(env);
       if (k === 'POST /e') { const r = await onEvents(req, env); r.headers.set('access-control-allow-origin', env.GAME_ORIGIN); return r; }
+      if (k === 'POST /room') { const r = await onRoom(req, env); r.headers.set('access-control-allow-origin', env.GAME_ORIGIN); return r; }
+      const ws = /^GET \/ws\/([a-z0-9]{12})$/.exec(k);
+      if (ws) return req.headers.get('upgrade') === 'websocket' ? env.ROOM.getByName(ws[1]).fetch(req) : new Response(null, { status: 426 });
       if (k === 'POST /hook') return await onHook(req, env);
       if (k === 'GET /setup') return await setup(req, env);
       return new Response('Not found', { status: 404 });

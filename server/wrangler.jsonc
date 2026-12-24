@@ -4,6 +4,8 @@
   "compatibility_date": "2026-06-01",
   "workers_dev": true,
   "d1_databases": [{ "binding": "DB", "database_name": "skleika" }],
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   // напоминания: каждые 5 минут с 07:00 до 09:55 UTC, пачками по 40
   "triggers": { "crons": ["*/5 7-9 * * *"] },
   "vars": {
