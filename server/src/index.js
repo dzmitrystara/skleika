@@ -251,7 +251,8 @@ export class Room extends DurableObject {
     await this.save();
     this.push();
   }
-  async webSocketClose(ws) { if (this.s) this.push(ws); }
+  // без ответного close закрытые сокеты копятся и упираются в лимит комнаты
+  async webSocketClose(ws) { try { ws.close(); } catch {} if (this.s) this.push(ws); }
   async webSocketError(ws) { if (this.s) this.push(ws); }
   async alarm() {
     const s = this.s;
