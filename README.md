@@ -51,3 +51,14 @@ window.SKLEIKA_BOT_LINK = 'https://t.me/ИМЯ_БОТА/play';
 ## Обновление
 
 Если меняешь файлы, загрузи их заново. Чтобы у PWA-пользователей точно обновился кэш, поменяй строку `V='skleika-…'` в `sw.js` и `?v=…` у скриптов картинок в `index.html`.
+
+## Сервер (папка `server`)
+
+Cloudflare Worker с базой D1: статистика, отметки непонятных картинок, команды бота и напоминания. Из данных игрока хранится только Telegram ID.
+
+1. Cloudflare → **Workers & Pages → Create application → GitHub** → репозиторий `skleika`. Имя проекта `skleika`, Root directory `server`. База создаётся сама.
+2. В настройках проекта добавь секреты `BOT_TOKEN` (из @BotFather) и `ADMIN_ID` (свой ID, бот пришлёт его по команде `/id`).
+3. Открой `https://АДРЕС.workers.dev/setup`, чтобы подключить бота.
+4. Впиши адрес сервера в `config.js` (`SKLEIKA_API`).
+
+Команды автора: `/stats`, `/bad`, `/fixed 36 72`. Метка источника в ссылке: `?startapp=s_reddit`.

@@ -1,0 +1,14 @@
+{
+  "name": "skleika",
+  "main": "src/index.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "d1_databases": [{ "binding": "DB", "database_name": "skleika" }],
+  // напоминания: каждые 5 минут с 07:00 до 09:55 UTC, пачками по 40
+  "triggers": { "crons": ["*/5 7-9 * * *"] },
+  "vars": {
+    "BOT_LINK": "https://t.me/skleika_pick_bot/play",
+    "GAME_ORIGIN": "https://dzmitrystara.github.io"
+  }
+  // Секреты задаются в панели Cloudflare: BOT_TOKEN и ADMIN_ID
+}

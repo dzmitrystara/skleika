@@ -113,6 +113,11 @@ const norm=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[^а-я]/g,'');
 const TG=window.Telegram&&window.Telegram.WebApp,inTG=!!(TG&&TG.initData);
 const BOT_LINK=(window.SKLEIKA_BOT_LINK||'').replace(/\/+$/,''),canShare=inTG&&/^https:\/\/t\.me\//.test(BOT_LINK);
 const CS=inTG&&TG.isVersionAtLeast&&TG.isVersionAtLeast('6.9')?TG.CloudStorage:null;
+const API=inTG&&/^https:\/\//.test(window.SKLEIKA_API||'')?window.SKLEIKA_API.replace(/\/+$/,''):'';
+let evq=[],evt=0;
+const flush=()=>{clearTimeout(evt);evt=0;if(!API||!evq.length)return;const ev=evq.splice(0,30);try{fetch(API+'/e',{method:'POST',body:JSON.stringify({init:TG.initData,ev}),keepalive:true}).catch(()=>{})}catch(e){}if(evq.length)flush()};
+const track=(t,x)=>{if(!API)return;evq.push({t,...x});if(!evt)evt=setTimeout(flush,1500)};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 const haptic=k=>{try{inTG&&TG.HapticFeedback.notificationOccurred(k)}catch(e){}};
 const toCloud=(k,v)=>k==='skleika-got'?v.map(a=>W.findIndex(w=>w.a===a)).filter(i=>i>=0):v;
 const fromCloud=(k,v)=>k==='skleika-got'?v.map(i=>W[i]&&W[i].a).filter(Boolean):v;
@@ -122,6 +127,8 @@ const P=W.filter(p=>ART[p.a]).map(p=>{const x=ART[p.a];return Array.isArray(x)?{
 const svg=p=>`<svg viewBox="${p.v}" role="img" aria-label="Загадка">${p.s}</svg>`;
 const shuffle=(a,r=Math.random)=>{for(let k=a.length-1;k>0;k--){const j=Math.floor(r()*(k+1));[a[k],a[j]]=[a[j],a[k]]}return a};
 let got=new Set(LS.get('skleika-got',[]));
+const numOf=p=>W.findIndex(w=>w.a===p.a)+1;
+const seen=(p,ok,h)=>track('pic',{n:numOf(p),ok:ok?1:0,h});
 const badList=()=>LS.get('skleika-bad',[]);
 const collect=a=>{got.add(a);LS.set('skleika-got',[...got])};
 const pair=p=>{const w=p.w[0],c=w.length-p.o.length;return `<div class="ans">${w.slice(0,c)}<mark>${p.o}</mark>${p.w[1].slice(p.o.length)}</div><div class="parts">${p.w[0]} + ${p.w[1]}</div>`};
@@ -135,7 +142,7 @@ function puzzle(p,o){
  app.innerHTML=(o.top||'')+`<div class="card" id="card"><div class="pic">${svg(p)}</div><div class="body" id="pb"><div class="hint" id="hint"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Кто это?" aria-label="Ответ"><button class="btn">Ок</button></form><div class="row"><button class="btn ghost" id="hb" type="button">Подсказка</button>${o.extra||''}</div><div class="msg" id="msg"></div></div></div><button class="rep" id="rp" type="button"></button>`;
  const num=W.findIndex(w=>w.a===p.a)+1;
  const rp=()=>{const b=$('rp'),on=badList().includes(num);b.textContent=on?`№${num} отмечена как непонятная. Спасибо!`:`Картинка непонятная? Отметить №${num}`;b.disabled=on};
- rp();$('rp').onclick=()=>{const s=badList();if(!s.includes(num)){s.push(num);LS.set('skleika-bad',s)}haptic('success');rp()};
+ rp();$('rp').onclick=()=>{const s=badList();if(!s.includes(num)){s.push(num);LS.set('skleika-bad',s);track('bad',{n:num})}haptic('success');rp()};
  const upd=()=>{$('hint').innerHTML=hintText(p,h);const can=h<2&&(!o.canHint||o.canHint());$('hb').disabled=!can;$('hb').textContent=o.hintLabel?o.hintLabel():'Подсказка'};
  const bad=t=>{haptic('error');const m=$('msg');m.className='msg bad';m.textContent=t;const c=$('card');c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake')};
  upd();
@@ -161,7 +168,7 @@ function menu(){
  <button class="mode" id="m1"><div class="ic">${ic('самоваран')}</div><div><b>Склейка дня</b><span>6 загадок, одинаковых у всех. Сравни результат с друзьями</span><em>${played?`Сегодня: ${d.score} из ${DAILY*3}`:'Новый набор ждёт'}${streak?` · серия ${streak}`:''}</em></div></button>
  <button class="mode" id="m2"><div class="ic">${ic('воронаушники')}</div><div><b>Вдвоём</b><span>Общий набор картинок. Отгадывайте по очереди и закройте его вместе</span><em>Один телефон на двоих</em></div></button>
  <button class="mode" id="m3"><div class="ic">${ic('кенгурусалка')}</div><div><b>Свободная игра</b><span>Раунды по 10 загадок, собирай коллекцию</span><em>Собрано ${got.size} из ${W.length}</em></div></button>
- </div><div class="coll"><div class="bar"><i style="width:${got.size/W.length*100}%"></i></div><p>Коллекция: ${got.size} из ${W.length} существ</p></div>`;
+ </div><div class="coll"><div class="bar"><i style="width:${got.size/W.length*100}%"></i></div><p>Коллекция: ${got.size} из ${W.length} существ</p>${API?'<p>Игра считает заходы и ответы, чтобы становиться лучше. Подробнее: /privacy в боте</p>':''}</div>`;
  const b=badList();
  if(b.length){app.insertAdjacentHTML('beforeend',`<div class="badbox"><b>Непонятные картинки: ${b.length}</b><p class="small" style="margin:2px 0 8px">Номера: ${b.sort((x,y)=>x-y).join(', ')}. Отправь их автору игры, и он их перерисует</p><div class="row" style="margin-top:0"><button class="btn ghost" id="sb" type="button">Отправить автору</button><button class="btn ghost" id="cb" type="button">Очистить</button></div><p class="small" id="sbm" style="margin:6px 0 0"></p></div>`);
   const txt='Склейка: непонятные картинки №'+b.join(', №');
@@ -174,11 +181,11 @@ function menu(){
 let F={};
 function free(){
  const fresh=shuffle(P.filter(p=>!got.has(p.a))),old=shuffle(P.filter(p=>got.has(p.a)));
- F={R:fresh.concat(old).slice(0,ROUND),i:0,score:0};$('sub').textContent='Свободная игра';freeShow();
+ F={R:fresh.concat(old).slice(0,ROUND),i:0,score:0};$('sub').textContent='Свободная игра';track('free_start');freeShow();
 }
 function freeShow(){
  const p=F.R[F.i];top(`<b>${F.score}</b>очков`,true);
- const fin=(api,ok,h)=>{const pts=ok?3-h:0;F.score+=pts;$('hs').innerHTML=`<b>${F.score}</b>очков`;if(ok)collect(p.a);
+ const fin=(api,ok,h)=>{seen(p,ok,h);const pts=ok?3-h:0;F.score+=pts;$('hs').innerHTML=`<b>${F.score}</b>очков`;if(ok)collect(p.a);
   api.reveal(ok?`Верно! +${pts}`:'Это было:',ok?'ok':'bad',F.i<F.R.length-1?'Дальше':'Итоги раунда',()=>{F.i++;F.i<F.R.length?freeShow():freeEnd()});friendBtn(p)};
  let api;api=puzzle(p,{top:dots(F.R.length,F.i),extra:'<button class="btn ghost" id="gb" type="button">Сдаюсь</button>',
   bind:a=>{$('gb').onclick=()=>{a.stop();fin(a,false,0)}},onRight:h=>fin(api,true,h)});
@@ -191,7 +198,7 @@ function freeEnd(){
 }
 
 const friendBtn=p=>{if(!canShare)return;$('nx').insertAdjacentHTML('afterend','<button class="btn ghost wide" id="fr" type="button">Загадать другу</button>');
- $('fr').onclick=()=>tgShare(BOT_LINK+'?startapp=p'+W.findIndex(w=>w.a===p.a),'Угадаешь, что это за существо? Два слова склеены в одно')};
+ $('fr').onclick=()=>{track('share_pic');flush();tgShare(BOT_LINK+'?startapp=p'+W.findIndex(w=>w.a===p.a),'Угадаешь, что это за существо? Два слова склеены в одно')}};
 function challenge(p){
  $('sub').textContent='Тебе прислали склейку';top('',true);
  const fin=(api,ok)=>{if(ok)collect(p.a);api.reveal(ok?'Верно! Ты разгадал(а)':'Это было:',ok?'ok':'bad','Играть дальше',menu);friendBtn(p)};
@@ -207,9 +214,9 @@ function daily(){
  let d=LS.get('skleika-day',{});if(d.date!==today())d={date:today(),res:[],score:0};LS.set('skleika-day',d);
  const R=dailySet();
  if(d.res.length>=DAILY)return dailyEnd(d);
- const i=d.res.length,p=R[i];top(`<b>${d.score}</b>очков`,true);
- const fin=(api,ok,h)=>{const pts=ok?3-h:0;d.res.push(pts);d.score+=pts;LS.set('skleika-day',d);if(ok)collect(p.a);$('hs').innerHTML=`<b>${d.score}</b>очков`;
-  if(d.res.length===DAILY){const st=LS.get('skleika-streak',{n:0,last:0}),n=dayNum();if(st.last!==n){st.n=st.last===n-1?st.n+1:1;st.last=n;LS.set('skleika-streak',st)}}
+ const i=d.res.length,p=R[i];if(!i)track('daily_start');top(`<b>${d.score}</b>очков`,true);
+ const fin=(api,ok,h)=>{seen(p,ok,h);const pts=ok?3-h:0;d.res.push(pts);d.score+=pts;LS.set('skleika-day',d);if(ok)collect(p.a);$('hs').innerHTML=`<b>${d.score}</b>очков`;
+  if(d.res.length===DAILY){track('daily_done');const st=LS.get('skleika-streak',{n:0,last:0}),n=dayNum();if(st.last!==n){st.n=st.last===n-1?st.n+1:1;st.last=n;LS.set('skleika-streak',st)}}
   api.reveal(ok?`Верно! +${pts}`:'Это было:',ok?'ok':'bad',d.res.length<DAILY?'Дальше':'Мой результат',daily)};
  let api;api=puzzle(p,{top:dots(DAILY,i),extra:'<button class="btn ghost" id="gb" type="button">Сдаюсь</button>',
   bind:a=>{$('gb').onclick=()=>{a.stop();fin(a,false,0)}},onRight:h=>fin(api,true,h)});
@@ -219,10 +226,17 @@ function dailyEnd(d){
  const [y,m,dd]=d.date.split('-'),st=LS.get('skleika-streak',{n:1});
  const text=`Склейка дня ${dd}.${m} — ${d.score}/${DAILY*3}\n${d.res.map(x=>EM[x]).join('')}`;
  const now=new Date(),mid=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1),left=Math.max(0,mid-now),hh=Math.floor(left/36e5),mm=Math.floor(left%36e5/6e4);
- app.innerHTML=dots(DAILY,DAILY)+`<div class="card"><div class="end"><h2>${d.score>=15?'Блестяще!':d.score>=9?'Хороший день':'Завтра повезёт'}</h2><div class="small">Серия дней: ${st.n||1}</div><div class="share" id="sh">${esc(text)}</div>${canShare?'<button class="btn wide" id="tgs" style="margin-bottom:10px">Отправить в чат</button>':''}<button class="btn ${canShare?'ghost ':''}wide" id="cp">Скопировать для друзей</button><p class="small" id="cpm">🟩 без подсказок · 🟨 одна · 🟧 две · ⬛ не угадал</p><p class="small">Новый набор через ${hh} ч ${mm} мин</p><div class="row"><button class="btn ghost" id="mn" type="button">В меню</button></div></div></div>`;
+ app.innerHTML=dots(DAILY,DAILY)+`<div class="card"><div class="end"><h2>${d.score>=15?'Блестяще!':d.score>=9?'Хороший день':'Завтра повезёт'}</h2><div class="small">Серия дней: ${st.n||1}</div><div class="share" id="sh">${esc(text)}</div>${canShare?'<button class="btn wide" id="tgs" style="margin-bottom:10px">Отправить в чат</button>':''}<button class="btn ${canShare?'ghost ':''}wide" id="cp">Скопировать для друзей</button><p class="small" id="cpm">🟩 без подсказок · 🟨 одна · 🟧 две · ⬛ не угадал</p><p class="small">Новый набор через ${hh} ч ${mm} мин</p>${canRemind?'<button class="btn ghost wide" id="rmd" type="button"></button>':''}<div class="row"><button class="btn ghost" id="mn" type="button">В меню</button></div></div></div>`;
  $('cp').onclick=async()=>{try{await navigator.clipboard.writeText(text);$('cpm').textContent='Скопировано. Вставь в чат с друзьями'}catch(e){$('cpm').textContent='Не получилось скопировать: выдели текст выше и скопируй вручную';getSelection().selectAllChildren($('sh'))}};
- $('mn').onclick=menu;
- if(canShare)$('tgs').onclick=()=>tgShare(BOT_LINK,text);
+ $('mn').onclick=menu;remindBtn();
+ if(canShare)$('tgs').onclick=()=>{track('share_daily');flush();tgShare(BOT_LINK+'?startapp=s_daily',text)};
+}
+
+const canRemind=!!(API&&TG.isVersionAtLeast&&TG.isVersionAtLeast('6.9')&&TG.requestWriteAccess);
+function remindBtn(){
+ const b=$('rmd');if(!b)return;const on=LS.get('skleika-remind',0);b.textContent=on?'Напоминания включены. Выключить':'Напомнить о новом наборе';
+ const put=v=>{LS.set('skleika-remind',v);track('remind',{on:v});flush();remindBtn()};
+ b.onclick=()=>{if(on)return put(0);try{TG.requestWriteAccess(ok=>{if(ok)put(1);else b.textContent='Telegram не разрешил писать тебе'})}catch(e){b.textContent='Не получилось включить'}};
 }
 
 /* ---------- coop ---------- */
@@ -239,7 +253,7 @@ function coopSetup(){
  $('cf').addEventListener('submit',e=>{e.preventDefault();const n=[$('n1').value.trim(),$('n2').value.trim()];LS.set('skleika-names',n);
   const sz=+$('sz').value,cfg={8:[4,3],12:[5,4],16:[6,5]}[sz];
   const fresh=shuffle(P.filter(p=>!got.has(p.a))),old=shuffle(P.filter(p=>got.has(p.a)));
-  C={names:[n[0]||'Игрок 1',n[1]||'Игрок 2'],set:fresh.concat(old).slice(0,sz),who:Array(sz).fill(-1),h:Array(sz).fill(0),lives:cfg[0],max:cfg[0],hints:cfg[1],turn:0,log:''};
+  C={names:[n[0]||'Игрок 1',n[1]||'Игрок 2'],set:fresh.concat(old).slice(0,sz),who:Array(sz).fill(-1),h:Array(sz).fill(0),lives:cfg[0],max:cfg[0],hints:cfg[1],turn:0,log:''};track('coop_start');
   coopBoard()});
 }
 // мягкий перенос на месте склейки: «гита-ракушка», а не «гитаракушк-а»
@@ -272,6 +286,7 @@ function coopGuess(k){
    C.log=`${nm} ошибается на картинке ${k+1}. Минус сердечко.`;C.turn^=1;handoff()}});
 }
 function coopEnd(win){
+ if(win)track('coop_win');
  const s=[0,1].map(i=>C.who.filter(x=>x===i).length),left=C.set.filter((_,k)=>C.who[k]<0);
  top('',true);
  app.innerHTML=`<div class="card"><div class="end"><h2>${win?'Набор закрыт!':'Сердечки кончились'}</h2><p class="small">${win?`Осталось сердечек: ${C.lives}`:`Собрано ${C.set.length-left.length} из ${C.set.length}`}</p>
@@ -282,6 +297,7 @@ function coopEnd(win){
 }
 
 function start(){
+ track('open');
  if(!P.length){app.innerHTML='<div class="card"><div class="end">Картинки не загрузились</div></div>';return}
  const sp=inTG&&TG.initDataUnsafe&&TG.initDataUnsafe.start_param,m=/^p(\d+)$/.exec(sp||''),cp=m&&W[+m[1]]&&P.find(p=>p.a===W[+m[1]].a);
  cp?challenge(cp):menu();
@@ -293,6 +309,7 @@ function merge(c){
  let s=L('skleika-streak'),cs=c['skleika-streak'];if(cs&&(!s||cs.last>s.last||(cs.last===s.last&&cs.n>s.n)))s=cs;
  const bb=[...new Set([...(L('skleika-bad')||[]),...(c['skleika-bad']||[])])];if(bb.length)LS.set('skleika-bad',bb);
  let n=L('skleika-names');if((!n||!n.join(''))&&c['skleika-names'])n=c['skleika-names'];
+ if(c['skleika-remind']!=null)LS.set('skleika-remind',c['skleika-remind']);
  LS.set('skleika-got',[...got]);if(d)LS.set('skleika-day',d);if(s)LS.set('skleika-streak',s);if(n)LS.set('skleika-names',n);
 }
 if(inTG){
@@ -301,7 +318,7 @@ if(inTG){
  th();try{TG.onEvent('themeChanged',th);TG.BackButton.onClick(()=>menu())}catch(e){}
 }
 if(CS){
- const K=['skleika-got','skleika-day','skleika-streak','skleika-names','skleika-bad'];let done=false;
+ const K=['skleika-got','skleika-day','skleika-streak','skleika-names','skleika-bad','skleika-remind'];let done=false;
  const go=c=>{if(done)return;done=true;try{merge(c||{})}catch(e){}start()};
  setTimeout(()=>go(null),2000);
  try{CS.getItems(K,(err,v)=>{const c={};if(!err&&v)for(const k of K)if(v[k])try{c[k]=fromCloud(k,JSON.parse(v[k]))}catch(e){}go(c)})}catch(e){go(null)}
