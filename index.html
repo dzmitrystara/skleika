@@ -392,7 +392,7 @@ function netPic(k){
  N.view='pic';N.k=k;const p=byNum(N.st.s.set[k]);scrollTo(0,0);
  app.innerHTML=nBarHtml()+`<div class="card" id="card"><div class="pic">${svg(p)}</div><div class="body" id="pb"><div class="hint" id="hint"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Кто это?" aria-label="Ответ"><button class="btn" id="go">Ок</button></form><div class="msg" id="msg" style="margin-top:8px"></div><div class="row"><button class="btn ghost" id="hb" type="button"></button><button class="btn ghost" id="bk" type="button">К набору</button></div></div></div>`;
  $('bk').onclick=()=>{if(nMine())netSend({t:'look',k:-1});netBoard()};
- $('hb').onclick=()=>netSend({t:'hint',k});
+ $('hb').onclick=()=>{if(netSend({t:'hint',k}))$('hb').disabled=true};
  $('in').oninput=()=>{$('msg').textContent=''};
  $('f').onsubmit=e=>{e.preventDefault();const v=norm($('in').value),m=$('msg');m.className='msg bad';
   if(!nMine()){m.textContent='Сейчас ходит друг. Ответ не сотрётся';return}
