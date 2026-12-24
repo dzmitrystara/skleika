@@ -324,7 +324,7 @@ function coopPick(){
 }
 function netStop(){if(!N)return;const n=N;N=null;clearTimeout(n.rt);clearInterval(n.pt);if(n.ws)n.ws.close()}
 function netJoin(code){
- netStop();LS.set('skleika-room',code);N={code,st:null,view:'board',k:-1,tries:0,ws:null,live:false};
+ netStop();N={code,st:null,view:'board',k:-1,tries:0,ws:null,live:false};
  top('',true);$('sub').textContent='Вдвоём онлайн';
  app.innerHTML='<div class="card"><div class="end"><h2>Подключаюсь…</h2><p class="small" id="ncs">Секунду</p></div></div>';
  netOpen();
@@ -342,7 +342,7 @@ function netOpen(){
 document.addEventListener('visibilitychange',()=>{if(!N)return;if(document.hidden){const w=N.ws;N.ws=null;N.live=false;clearInterval(N.pt);clearTimeout(N.rt);if(w)w.close()}else netOpen()});
 const netSend=m=>{if(!N||!N.live||!N.ws||N.ws.readyState!==1)return false;N.ws.send(JSON.stringify(m));return true};
 function netErr(c){
- netStop();if(c!=='auth')LS.set('skleika-room','');top('',true);
+ const code=N.code;netStop();if(c!=='auth'&&LS.get('skleika-room','')===code)LS.set('skleika-room','');top('',true);
  const T={full:['Здесь уже двое','В этой игре заняты оба места. Начни свою и позови друга.'],gone:['Игра закончилась','Набор удаляется через двое суток без ходов. Начните новый.'],auth:['Не получилось войти','Закрой игру и открой её заново из Telegram.']}[c]||['Не получилось войти','Попробуй ещё раз.'];
  app.innerHTML=`<div class="card"><div class="end"><h2>${T[0]}</h2><p class="small">${T[1]}</p><button class="btn wide" id="nw">Новая игра</button><div class="row"><button class="btn ghost" id="mn" type="button">В меню</button></div></div></div>`;
  $('nw').onclick=coopPick;$('mn').onclick=menu;
@@ -361,6 +361,8 @@ function nBarHtml(){
 function netBar(){if(!N||!N.st)return;const b=$('nbar');if(b)b.outerHTML=nBarHtml();if(N.view==='pic')netPicUpd()}
 function netState(m){
  const old=N.st,s=m.s;N.st=m;
+ // комнату запоминаем, только когда сервер пустил: чужая занятая игра не должна стирать свою
+ if(LS.get('skleika-room','')!==N.code)LS.set('skleika-room',N.code);
  s.who.forEach((w,k)=>{const a=byNum(s.set[k]).a;if(w>=0&&!got.has(a))collect(a)});
  if(s.phase==='wait')return netLobby();
  const fresh=!old||old.s.phase==='wait'||old.s.set.join()!==s.set.join();
