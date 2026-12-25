@@ -76,3 +76,17 @@ test('игру можно сворачивать и разворачивать �
   await anna.guess(0);
   await boris.expectMyTurn();
 });
+
+test('бот зовёт того, кто закрыл игру в свой ход, один раз за ход', async ({ pair, request }) => {
+  test.setTimeout(150_000);
+  const { anna, boris } = await pair();
+  await anna.setHidden(true);
+  await expect.poll(async () => (await botMessages(request, anna.user)).length, { timeout: 45_000 }).toBe(1);
+  expect((await botMessages(request, anna.user))[0].body.text).toContain('Борис ждёт в «Склейке»: твой ход!');
+  // вернулась, подумала и снова свернула: второй раз не беспокоим
+  await anna.setHidden(false);
+  await expect.poll(async () => (await boris.state()).online[0]).toBe(true);
+  await anna.setHidden(true);
+  await boris.page.waitForTimeout(33_000);
+  expect(await botMessages(request, anna.user)).toHaveLength(1);
+});

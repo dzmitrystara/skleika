@@ -95,3 +95,20 @@ test('ответ, набранный в чужой ход, не стираетс
   await expect(boris.page.locator('#pb')).toContainText('Верно!');
   await anna.expectMyTurn();
 });
+
+test('«Назад» в Telegram: с картинки к набору, с набора в меню', async ({ pair }) => {
+  const { anna } = await pair();
+  const back = () => anna.page.evaluate(() => (window as any).__back());
+  await anna.tile(1).click();
+  await back();
+  await expect(anna.page.locator('.grid')).toBeVisible();
+  await anna.expectMyTurn();
+  await anna.tile(0).click();
+  await anna.page.locator('#in').fill('мимо');
+  await anna.page.locator('#go').click();
+  await expect(anna.page.locator('#pb')).toContainText('Мимо');
+  await back();
+  await anna.expectFriendsTurn();
+  await back();
+  await expect(anna.page.locator('#m2')).toContainText('Есть начатая онлайн-игра');
+});
