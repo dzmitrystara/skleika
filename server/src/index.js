@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { WORDS } from './words.js';
 // Сервер «Склейки»: онлайн-комнаты, статистика, отметки картинок, бот и напоминания.
 // В базе из данных игрока только числовой Telegram ID. Имя живёт лишь в комнате, пока её не удалит таймер.
 const PICS = 2000, BATCH = 40, TZ = 'Europe/Vilnius';
@@ -154,7 +155,7 @@ async function remind(env) {
 // ---------- игра вдвоём онлайн ----------
 const SIZES = { 8: [4, 3], 12: [5, 4], 16: [6, 5] };
 const NOTIFY = 30e3, EXPIRE = 48 * 36e5;
-const goodSet = a => Array.isArray(a) && SIZES[a.length] && new Set(a).size === a.length && a.every(n => Number.isInteger(n) && n >= 1 && n <= PICS);
+const goodSet = a => Array.isArray(a) && SIZES[a.length] && new Set(a).size === a.length && a.every(n => Number.isInteger(n) && n >= 1 && n <= WORDS.length);
 const deal = set => ({ set, who: set.map(() => -1), h: set.map(() => 0), lives: SIZES[set.length][0], max: SIZES[set.length][0], hints: SIZES[set.length][1] });
 
 async function onRoom(req, env) {
@@ -188,7 +189,7 @@ export class Room extends DurableObject {
   }
   uids(skip) { return new Set(this.ctx.getWebSockets().filter(w => w !== skip && w.readyState === 1).map(w => w.deserializeAttachment()?.id).filter(Boolean)); }
   push(skip) {
-    const on = this.uids(skip), { players, notifyAt, first, code, ...s } = this.s;
+    const on = this.uids(skip), { players, notifyAt, told, first, code, ...s } = this.s;
     for (const w of this.ctx.getWebSockets()) {
       const id = w !== skip && w.readyState === 1 && w.deserializeAttachment()?.id, me = players.findIndex(p => p.id === id);
       if (me >= 0) try { w.send(JSON.stringify({ t: 'state', me, names: players.map(p => p.name), online: players.map(p => on.has(p.id)), s })); } catch {}
@@ -203,8 +204,19 @@ export class Room extends DurableObject {
   // если у того, чей ход, игра закрыта, через полминуты напишет бот
   pass(turn) {
     const s = this.s;
-    s.turn = turn; s.look = -1;
+    s.turn = turn; s.look = -1; s.told = false;
     s.notifyAt = s.phase === 'play' && !this.uids().has(s.players[turn].id) ? Date.now() + NOTIFY : 0;
+  }
+  // закрыл игру уже в свой ход: тоже позовём через полминуты, но не чаще раза за ход
+  async left(ws) {
+    const s = this.s, id = ws.deserializeAttachment()?.id;
+    if (!s) return;
+    if (id && s.phase === 'play' && s.players[s.turn].id === id && !s.told && !s.notifyAt && !this.uids(ws).has(id)) {
+      s.notifyAt = Date.now() + NOTIFY;
+      await this.ctx.storage.put('s', s);
+      await this.ctx.storage.setAlarm(Math.min(s.notifyAt, s.expireAt));
+    }
+    this.push(ws);
   }
   count(ev) {
     this.ctx.waitUntil(init(this.env).then(() => this.env.DB.prepare(`INSERT INTO counts(day, ev, n) VALUES(?, ?, 1) ON CONFLICT(day, ev) DO UPDATE SET n = n + 1`).bind(dayStr(), ev).run()).catch(e => console.error(e.message)));
@@ -239,11 +251,13 @@ export class Room extends DurableObject {
     else if (m.t === 'hint' && open && s.hints > 0 && s.h[k] < 2) { s.hints--; s.h[k]++; s.look = k; s.log = { ev: 'hint', p: me, k }; }
     else if (m.t === 'pass') { s.log = { ev: 'pass', p: me }; this.pass(me ^ 1); }
     else if (m.t === 'guess' && open) {
-      if (m.ok === true) {
+      // верность решает сервер: поле ok от игры не учитываем
+      const txt = String(m.txt || '').toLowerCase().replace(/ё/g, 'е').replace(/[^а-я]/g, '');
+      if (txt === WORDS[s.set[k] - 1]) {
         s.who[k] = me; s.log = { ev: 'ok', p: me, k };
         if (s.who.every(x => x >= 0)) { s.phase = 'won'; this.count('net_win'); }
       } else {
-        s.lives--; s.log = { ev: 'bad', p: me, k, txt: String(m.txt || '').toLowerCase().replace(/[^а-яё]/g, '').slice(0, 30) };
+        s.lives--; s.log = { ev: 'bad', p: me, k, txt: txt.slice(0, 30) };
         if (s.lives <= 0) s.phase = 'lost';
       }
       this.pass(me ^ 1);
@@ -252,8 +266,8 @@ export class Room extends DurableObject {
     this.push();
   }
   // без ответного close закрытые сокеты копятся и упираются в лимит комнаты
-  async webSocketClose(ws) { try { ws.close(); } catch {} if (this.s) this.push(ws); }
-  async webSocketError(ws) { if (this.s) this.push(ws); }
+  async webSocketClose(ws) { try { ws.close(); } catch {} await this.left(ws); }
+  async webSocketError(ws) { await this.left(ws); }
   async alarm() {
     const s = this.s;
     if (!s) return;
@@ -264,9 +278,10 @@ export class Room extends DurableObject {
     }
     if (s.notifyAt && Date.now() >= s.notifyAt - 500) {
       const p = s.players[s.turn], o = s.players[s.turn ^ 1];
-      s.notifyAt = 0;
+      const call = s.phase === 'play' && !this.uids().has(p.id);
+      s.notifyAt = 0; s.told ||= call;
       await this.ctx.storage.put('s', s);
-      if (s.phase === 'play' && !this.uids().has(p.id)) {
+      if (call) {
         await init(this.env);
         if (!await this.env.DB.prepare(`SELECT 1 FROM quiet WHERE uid = ?`).bind(p.id).first())
           await tg(this.env, 'sendMessage', { chat_id: p.id, text: `${o.name} ждёт в «Склейке»: твой ход!\nНе писать о ходах: /stop`, reply_markup: { inline_keyboard: [[{ text: 'Сделать ход', url: `${this.env.BOT_LINK}?startapp=r_${s.code}` }]] } });
